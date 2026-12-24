@@ -1,0 +1,105 @@
+# Name Craft
+
+**Name Craft** is a fast, offline-first, cross-platform batch file renamer built with **Kotlin**, **Compose Multiplatform**, and **Material 3 Expressive**.
+
+It combines a low-friction **Simple** mode for everyday renames with a composable **Advanced** rule pipeline, real-time character-level diff previews, proactive conflict detection, and a safe two-phase execution engine with one-click **Undo**.
+
+## Features
+
+- **Simple & Advanced Modes**
+  - **Simple Mode** (default): Find & Replace, Prefix / Suffix, Numbering, and Case / Clean on a single clean view.
+  - **Advanced Mode**: Reorderable, toggleable, collapsible rule pipeline supporting:
+    - Replace (case sensitivity, first-only or all)
+    - Regex (capture groups `$1`, `$2`, live syntax validation)
+    - Insert (prefix, suffix, or specific character index, with template tokens `{parent}`, `{mtime}`, `{ctime}`, `{exif_date}`, `{width}`, `{height}`)
+    - Remove (first N, last N, index range, word, or brackets)
+    - Case (`lower`, `UPPER`, `Title Case`, `Sentence`)
+    - Numbering (start, step, zero-padding, separator, prefix/suffix)
+    - Extension (keep, lowercase, uppercase, replace)
+    - Trim / Clean (trim whitespace, collapse spaces, replace illegal characters)
+  - **Presets**: Save, load, rename, delete, and import/export rule pipelines as JSON.
+- **Real-Time Diff Preview & Validation**
+  - Side-by-side `Current name → New name` with character-level insertion and deletion highlights.
+  - `Changed only` toggle to focus strictly on modified entries.
+  - Blocks execution automatically on duplicate target names, collisions with unselected siblings, empty names, illegal characters, trailing dots/spaces, and Windows reserved names (`CON`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`).
+  - Non-blocking warnings for long paths and extension changes.
+- **Safe Two-Phase Rename & Undo**
+  - Executes renames in two phases (unique temporary name → target name) inside each directory, handling mutual swaps (`a.jpg ↔ b.jpg`) and case-only renames (`Photo.JPG → photo.jpg`) safely.
+  - Processes directories deepest-first when renaming and shallowest-first when rolling back.
+  - Automatically stores recent `{ oldRef, newRef }` mappings for one-click **Undo**, skipping items moved or deleted externally.
+  - Detailed **Activity Log** with one-click copy.
+- **Scope Control**
+  - Recursive **Subfolders** scanning with progress reporting and cancellation.
+  - **Hidden** file toggle (off by default).
+  - **Target** filter (`Files`, `Folders`, or `Both`).
+  - Real-time **Filter** supporting keywords, wildcards (`IMG_*.jpg`), and comma-separated extensions (`.jpg, .png`).
+- **Offline & Private by Design**
+  - Zero network permissions, zero telemetry, zero background requests.
+  - Android 11+ (API 30+) uses **Storage Access Framework** (`ACTION_OPEN_DOCUMENT_TREE`) without requesting `MANAGE_EXTERNAL_STORAGE`.
+- **Localization & Theming**
+  - Material 3 Expressive with spring motion, `System / Light / Dark` themes, and dynamic colors on Android 12+.
+  - Runtime language switching: `System / English / 简体中文`.
+
+## Architecture
+
+- **`composeApp/src/commonMain`**: Shared Material 3 Expressive UI, state controller, Simple/Advanced rule models, diff engine, conflict validator, two-phase rename executor, and localization resources.
+- **`composeApp/src/desktopMain`**: `java.nio.file` filesystem operations, drag-and-drop window integration, native file/folder pickers, and EXIF/image metadata reading via `metadata-extractor`.
+- **`composeApp/src/androidMain` & `androidApp`**: Native Storage Access Framework (`DocumentsContract` / `ContentResolver`) with recursive tree traversal for API 30+, plus standard storage compatibility for API 24–29.
+- **`composeApp/src/wasmJsMain`**: Kotlin/Wasm browser build with an interactive in-memory sandbox workspace.
+
+### Android Storage Notes
+
+On Android 11+ (API 30+), Name Craft relies strictly on Android's Storage Access Framework instead of requesting all-files access. Due to Android platform restrictions, the system folder picker does not allow selecting the internal storage root, `Android/data`, or `Android/obb`.
+
+## Building & Running
+
+### Requirements
+
+- **JDK 25** (or compatible JDK 21+)
+- **Android SDK** with Platform `37.1` (only required for Android builds; desktop and web builds work cleanly without an Android SDK installed)
+
+### Desktop
+
+```bash
+# Run unit & integration tests
+./gradlew :composeApp:desktopTest
+
+# Build desktop JAR
+./gradlew :composeApp:desktopJar
+
+# Run desktop app
+./gradlew :composeApp:run
+
+# Package native installers (platform-specific)
+./gradlew :composeApp:packageMsi       # Windows
+./gradlew :composeApp:packageDmg       # macOS
+./gradlew :composeApp:packageDeb       # Linux
+./gradlew :composeApp:createDistributable
+```
+
+### Web (Kotlin/Wasm)
+
+```bash
+# Local dev server
+./gradlew :composeApp:wasmJsBrowserDevelopmentRun
+
+# Production bundle
+./gradlew :composeApp:wasmJsBrowserDistribution
+```
+
+### Android
+
+Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android SDK, then:
+
+```bash
+./gradlew :androidApp:assembleDebug
+```
+
+## CI / Release
+
+- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`, executing Desktop tests & build, Kotlin/Wasm production build, and Android debug build.
+- **Release** (`.github/workflows/release.yml`): Triggered on `v*` tags to build Windows, macOS (Apple Silicon), Linux, Android, and Web artifacts in parallel, generate `SHA256SUMS.txt`, and publish a GitHub Release.
+
+## License
+
+[MIT](LICENSE)

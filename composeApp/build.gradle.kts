@@ -1,0 +1,132 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.kotlinSerialization)
+    alias(libs.plugins.composeMultiplatform)
+    alias(libs.plugins.composeCompiler)
+}
+
+val androidEnabled = rootProject.findProject(":androidApp") != null
+if (androidEnabled) {
+    apply(plugin = "com.android.kotlin.multiplatform.library")
+}
+
+kotlin {
+    if (androidEnabled) {
+        @Suppress("UnstableApiUsage")
+        extensions.configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget>("androidLibrary") {
+            namespace = "com.namecraft.shared"
+            compileSdk {
+                version = release(37) {
+                    minorApiLevel = 1
+                }
+            }
+            minSdk = 24
+            androidResources {
+                enable = true
+            }
+            compilerOptions {
+                jvmTarget.set(JvmTarget.JVM_21)
+            }
+        }
+    }
+
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_21)
+        }
+    }
+
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        browser {
+            commonWebpackConfig {
+                outputFileName = "composeApp.js"
+            }
+        }
+        binaries.executable()
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation(libs.compose.runtime)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.material3)
+            implementation(libs.compose.ui)
+            implementation(libs.compose.components.resources)
+            implementation(libs.compose.material.icons.extended)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.serialization.json)
+        }
+
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
+        }
+
+        getByName("desktopMain") {
+            dependencies {
+                implementation(compose.desktop.currentOs)
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.metadata.extractor)
+            }
+        }
+
+        getByName("desktopTest") {
+            dependencies {
+                implementation(libs.kotlin.test)
+                implementation(libs.kotlinx.coroutines.test)
+            }
+        }
+
+        if (androidEnabled) {
+            getByName("androidMain") {
+                dependencies {
+                    implementation(libs.androidx.activity.compose)
+                }
+            }
+        }
+    }
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "namecraft.composeapp.generated.resources"
+    generateResClass = always
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.namecraft.MainKt"
+
+        nativeDistributions {
+            targetFormats(
+                TargetFormat.Dmg,
+                TargetFormat.Msi,
+                TargetFormat.Exe,
+                TargetFormat.Deb,
+            )
+            packageName = "Name Craft"
+            packageVersion = "1.0.0"
+            description = "Cross-platform offline batch file renamer"
+            vendor = "Name Craft"
+            modules("java.desktop", "java.logging", "java.naming")
+
+            windows {
+                menuGroup = "Name Craft"
+                upgradeUuid = "b84c7c9e-3a41-4f5b-9f0c-7c2f0c5b8c21"
+                shortcut = true
+            }
+            macOS {
+                bundleID = "com.namecraft.app"
+            }
+            linux {
+                packageName = "name-craft"
+                debMaintainer = "maintainers@namecraft.local"
+            }
+        }
+    }
+}

@@ -1,0 +1,248 @@
+package com.namecraft.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class InsertMode {
+    PREFIX,
+    SUFFIX,
+    AT_INDEX,
+}
+
+@Serializable
+enum class InsertPosition {
+    PREFIX,
+    SUFFIX,
+}
+
+@Serializable
+enum class RemoveMode {
+    RANGE,
+    FIRST_N,
+    LAST_N,
+    WORD,
+    BRACKETS,
+}
+
+@Serializable
+enum class BracketType {
+    ROUND,
+    SQUARE,
+    CURLY,
+    ALL,
+}
+
+@Serializable
+enum class CaseMode {
+    LOWER,
+    UPPER,
+    TITLE,
+    SENTENCE,
+}
+
+@Serializable
+enum class ExtensionMode {
+    KEEP,
+    LOWER,
+    UPPER,
+    REPLACE,
+}
+
+@Serializable
+sealed interface RenameRule {
+    val id: String
+    val enabled: Boolean
+    val collapsed: Boolean
+}
+
+@Serializable
+@SerialName("replace")
+data class ReplaceRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val find: String = "",
+    val replace: String = "",
+    val caseSensitive: Boolean = false,
+    val replaceAll: Boolean = true,
+) : RenameRule
+
+@Serializable
+@SerialName("regex")
+data class RegexRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val pattern: String = "",
+    val replacement: String = "",
+    val caseSensitive: Boolean = false,
+    val replaceAll: Boolean = true,
+) : RenameRule
+
+@Serializable
+@SerialName("insert")
+data class InsertRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val text: String = "",
+    val mode: InsertMode = InsertMode.PREFIX,
+    val index: Int = 0,
+) : RenameRule
+
+@Serializable
+@SerialName("remove")
+data class RemoveRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val mode: RemoveMode = RemoveMode.FIRST_N,
+    val startIndex: Int = 0,
+    val endIndex: Int = 0,
+    val count: Int = 1,
+    val word: String = "",
+    val caseSensitive: Boolean = false,
+    val bracketType: BracketType = BracketType.ALL,
+) : RenameRule
+
+@Serializable
+@SerialName("case")
+data class CaseRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val mode: CaseMode = CaseMode.LOWER,
+) : RenameRule
+
+@Serializable
+@SerialName("numbering")
+data class NumberingRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val start: Int = 1,
+    val step: Int = 1,
+    val padding: Int = 3,
+    val separator: String = "_",
+    val position: InsertPosition = InsertPosition.SUFFIX,
+) : RenameRule
+
+@Serializable
+@SerialName("extension")
+data class ExtensionRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val mode: ExtensionMode = ExtensionMode.LOWER,
+    val replacement: String = "",
+) : RenameRule
+
+@Serializable
+@SerialName("trim_clean")
+data class TrimCleanRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val trimWhitespace: Boolean = true,
+    val collapseSpaces: Boolean = true,
+    val removeIllegalChars: Boolean = false,
+    val illegalReplacement: String = "_",
+) : RenameRule
+
+data class SimpleConfig(
+    val find: String = "",
+    val replace: String = "",
+    val caseSensitive: Boolean = false,
+    val prefix: String = "",
+    val suffix: String = "",
+    val numberingEnabled: Boolean = false,
+    val numberStart: Int = 1,
+    val numberPadding: Int = 3,
+    val numberSeparator: String = "_",
+    val numberPosition: InsertPosition = InsertPosition.SUFFIX,
+    val caseMode: CaseMode? = null,
+    val cleanSpaces: Boolean = false,
+) {
+    val isEmpty: Boolean
+        get() = find.isEmpty() &&
+            prefix.isEmpty() &&
+            suffix.isEmpty() &&
+            !numberingEnabled &&
+            caseMode == null &&
+            !cleanSpaces
+
+    fun toRules(): List<RenameRule> {
+        val rules = mutableListOf<RenameRule>()
+        if (find.isNotEmpty()) {
+            rules += ReplaceRule(
+                id = "simple_replace",
+                find = find,
+                replace = replace,
+                caseSensitive = caseSensitive,
+                replaceAll = true,
+            )
+        }
+        if (prefix.isNotEmpty()) {
+            rules += InsertRule(
+                id = "simple_prefix",
+                text = prefix,
+                mode = InsertMode.PREFIX,
+            )
+        }
+        if (suffix.isNotEmpty()) {
+            rules += InsertRule(
+                id = "simple_suffix",
+                text = suffix,
+                mode = InsertMode.SUFFIX,
+            )
+        }
+        if (caseMode != null) {
+            rules += CaseRule(
+                id = "simple_case",
+                mode = caseMode,
+            )
+        }
+        if (cleanSpaces) {
+            rules += TrimCleanRule(
+                id = "simple_clean",
+                trimWhitespace = true,
+                collapseSpaces = true,
+                removeIllegalChars = false,
+            )
+        }
+        if (numberingEnabled) {
+            rules += NumberingRule(
+                id = "simple_numbering",
+                start = numberStart,
+                step = 1,
+                padding = numberPadding.coerceIn(1, 10),
+                separator = numberSeparator,
+                position = numberPosition,
+            )
+        }
+        return rules
+    }
+}
+
+fun RenameRule.withEnabled(enabled: Boolean): RenameRule = when (this) {
+    is ReplaceRule -> copy(enabled = enabled)
+    is RegexRule -> copy(enabled = enabled)
+    is InsertRule -> copy(enabled = enabled)
+    is RemoveRule -> copy(enabled = enabled)
+    is CaseRule -> copy(enabled = enabled)
+    is NumberingRule -> copy(enabled = enabled)
+    is ExtensionRule -> copy(enabled = enabled)
+    is TrimCleanRule -> copy(enabled = enabled)
+}
+
+fun RenameRule.withCollapsed(collapsed: Boolean): RenameRule = when (this) {
+    is ReplaceRule -> copy(collapsed = collapsed)
+    is RegexRule -> copy(collapsed = collapsed)
+    is InsertRule -> copy(collapsed = collapsed)
+    is RemoveRule -> copy(collapsed = collapsed)
+    is CaseRule -> copy(collapsed = collapsed)
+    is NumberingRule -> copy(collapsed = collapsed)
+    is ExtensionRule -> copy(collapsed = collapsed)
+    is TrimCleanRule -> copy(collapsed = collapsed)
+}
