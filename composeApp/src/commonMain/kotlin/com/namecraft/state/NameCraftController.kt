@@ -3,9 +3,8 @@ package com.namecraft.state
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.PreviewPipeline
 import com.namecraft.engine.TwoPhaseRenameExecutor
-import com.namecraft.i18n.resolveStrings
+import com.namecraft.i18n.EnglishStrings
 import com.namecraft.model.ActivityLogEntry
-import com.namecraft.model.AppLanguage
 import com.namecraft.model.AppSettings
 import com.namecraft.model.CaseRule
 import com.namecraft.model.EditorMode
@@ -33,7 +32,6 @@ import com.namecraft.platform.PlatformFileSystem
 import com.namecraft.platform.PlatformInfo
 import com.namecraft.platform.PlatformStorage
 import com.namecraft.platform.currentTimeMillis
-import com.namecraft.platform.isSystemLanguageChinese
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +82,6 @@ data class NameCraftUiState(
     val undoStack: List<UndoBatch> = emptyList(),
     val activityLog: List<ActivityLogEntry> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val language: AppLanguage = AppLanguage.SYSTEM,
     val statusBanner: String? = null,
     val presetError: String? = null,
 ) {
@@ -108,7 +105,6 @@ class NameCraftController(
     private val scope: CoroutineScope,
     val fileSystem: PlatformFileSystem,
     private val storage: PlatformStorage,
-    val systemIsChinese: Boolean = isSystemLanguageChinese(),
 ) {
     private val json = Json {
         prettyPrint = true
@@ -136,11 +132,9 @@ class NameCraftController(
         storage.readText(KEY_SETTINGS)?.let { raw ->
             runCatching { json.decodeFromString<AppSettings>(raw) }.getOrNull()?.let { saved ->
                 val theme = runCatching { ThemeMode.valueOf(saved.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
-                val lang = runCatching { AppLanguage.valueOf(saved.language) }.getOrDefault(AppLanguage.SYSTEM)
                 _state.update {
                     it.copy(
                         themeMode = theme,
-                        language = lang,
                         includeSubfolders = saved.includeSubfolders,
                         includeHidden = saved.includeHidden,
                         changedOnly = saved.changedOnly,
@@ -166,7 +160,6 @@ class NameCraftController(
         val s = _state.value
         val payload = AppSettings(
             themeMode = s.themeMode.name,
-            language = s.language.name,
             includeSubfolders = s.includeSubfolders,
             includeHidden = s.includeHidden,
             changedOnly = s.changedOnly,
@@ -183,7 +176,7 @@ class NameCraftController(
         storage.writeText(KEY_UNDO, json.encodeToString(_state.value.undoStack))
     }
 
-    private fun currentStrings() = resolveStrings(_state.value.language, systemIsChinese)
+    private fun currentStrings() = EnglishStrings
 
     private fun loadDemoWorkspace() {
         scanJob?.cancel()
@@ -530,9 +523,13 @@ class NameCraftController(
         persistSettings()
     }
 
-    fun setLanguage(language: AppLanguage) {
-        _state.update { it.copy(language = language) }
-        persistSettings()
+    fun cycleThemeMode() {
+        val next = when (_state.value.themeMode) {
+            ThemeMode.SYSTEM -> ThemeMode.LIGHT
+            ThemeMode.LIGHT -> ThemeMode.DARK
+            ThemeMode.DARK -> ThemeMode.SYSTEM
+        }
+        setThemeMode(next)
     }
 
     fun dismissBanner() {

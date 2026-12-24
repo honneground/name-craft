@@ -3,7 +3,6 @@ package com.namecraft.platform
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
-import java.util.Locale
 
 class DesktopStorage : PlatformStorage {
     private val configDir: File by lazy {
@@ -62,7 +61,3 @@ class DesktopStorage : PlatformStorage {
 actual fun createPlatformFileSystem(): PlatformFileSystem = DesktopFileSystem()
 actual fun createPlatformStorage(): PlatformStorage = DesktopStorage()
 actual fun currentTimeMillis(): Long = System.currentTimeMillis()
-actual fun isSystemLanguageChinese(): Boolean {
-    val lang = Locale.getDefault().language.lowercase()
-    return lang == "zh"
-}

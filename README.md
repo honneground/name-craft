@@ -39,9 +39,9 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
 - **Offline & Private by Design**
   - Zero network permissions, zero telemetry, zero background requests.
   - Android 11+ (API 30+) uses **Storage Access Framework** (`ACTION_OPEN_DOCUMENT_TREE`) without requesting `MANAGE_EXTERNAL_STORAGE`.
-- **Localization & Theming**
+- **Theming & i18n-Ready Architecture**
   - Material 3 Expressive with spring motion, `System / Light / Dark` themes, and dynamic colors on Android 12+.
-  - Runtime language switching: `System / English / 简体中文`.
+  - Clean English UI with a retained i18n resource contract (`composeResources/values/strings.xml` + `AppStrings`) ready for future translations.
 
 ## Architecture
 

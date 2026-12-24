@@ -18,7 +18,6 @@ data class PresetBundle(
 @Serializable
 data class AppSettings(
     val themeMode: String = ThemeMode.SYSTEM.name,
-    val language: String = AppLanguage.SYSTEM.name,
     val includeSubfolders: Boolean = false,
     val includeHidden: Boolean = false,
     val changedOnly: Boolean = false,

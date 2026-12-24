@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
 import kotlin.coroutines.coroutineContext
 
 object AndroidPlatformContext {
@@ -25,18 +24,6 @@ object AndroidPlatformContext {
 
     fun requireContext(): Context =
         appContext ?: error("AndroidPlatformContext not initialized")
-}
-
-object AndroidSystemLocale {
-    fun isChinese(context: Context): Boolean {
-        val locale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            context.resources.configuration.locales[0]
-        } else {
-            @Suppress("DEPRECATION")
-            context.resources.configuration.locale
-        }
-        return (locale ?: Locale.getDefault()).language.lowercase() == "zh"
-    }
 }
 
 class AndroidRenameOperations(
@@ -142,12 +129,7 @@ class AndroidFileSystemBridge(
         supportsDragAndDrop = false,
         supportsFilePicking = true,
         restrictionNote = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            "Uses Storage Access Framework (no all-files permission). Android restricts selecting the internal storage root, Android/data, and Android/obb."
-        } else {
-            null
-        },
-        restrictionNoteZh = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            "使用系统 SAF 授权（无需全盘文件权限）。受 Android 系统限制，无法选择内部存储根目录、Android/data 与 Android/obb。"
+            "Uses Storage Access Framework (no all-files permission). Android restricts selecting internal storage root, Android/data, and Android/obb."
         } else {
             null
         },
@@ -407,4 +389,3 @@ actual fun createPlatformFileSystem(): PlatformFileSystem {
 
 actual fun createPlatformStorage(): PlatformStorage = AndroidStorage(AndroidPlatformContext.requireContext())
 actual fun currentTimeMillis(): Long = System.currentTimeMillis()
-actual fun isSystemLanguageChinese(): Boolean = AndroidSystemLocale.isChinese(AndroidPlatformContext.requireContext())

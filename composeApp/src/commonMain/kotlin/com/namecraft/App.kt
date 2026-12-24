@@ -4,39 +4,41 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Preview
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,16 +46,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -65,24 +62,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.namecraft.i18n.EnglishStrings
 import com.namecraft.i18n.LocalAppStrings
-import com.namecraft.i18n.resolveStrings
 import com.namecraft.model.EditorMode
-import com.namecraft.model.RenameTarget
 import com.namecraft.model.RulePreset
+import com.namecraft.model.ThemeMode
 import com.namecraft.platform.createPlatformFileSystem
 import com.namecraft.platform.createPlatformStorage
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
 import com.namecraft.ui.components.ActivityLogDialog
 import com.namecraft.ui.components.AdvancedRulesPanel
+import com.namecraft.ui.components.BrandMark
+import com.namecraft.ui.components.PillSegmentedControl
 import com.namecraft.ui.components.PresetJsonImportDialog
 import com.namecraft.ui.components.PresetNameDialog
 import com.namecraft.ui.components.PreviewPane
-import com.namecraft.ui.components.SettingsDialog
 import com.namecraft.ui.components.SimpleRulesPanel
 import com.namecraft.ui.theme.NameCraftTheme
 
@@ -105,13 +105,10 @@ fun App(
     dynamicDarkColorScheme: ColorScheme? = null,
 ) {
     val state by controller.state.collectAsState()
-    val strings = remember(state.language, controller.systemIsChinese) {
-        resolveStrings(state.language, controller.systemIsChinese)
-    }
+    val strings = EnglishStrings
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showActivityLog by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
     var showSavePreset by remember { mutableStateOf(false) }
     var presetToRename by remember { mutableStateOf<RulePreset?>(null) }
     var showImportPresets by remember { mutableStateOf(false) }
@@ -134,25 +131,29 @@ fun App(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
                     .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
                 val isWide = maxWidth >= 840.dp
 
                 Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     topBar = {
-                        NameCraftTopBar(
-                            editorMode = state.editorMode,
-                            onModeChange = controller::setEditorMode,
-                            logCount = state.activityLog.size,
-                            onOpenLog = { showActivityLog = true },
-                            onOpenSettings = { showSettings = true },
+                        NameCraftHeader(
+                            state = state,
                             isCompact = !isWide,
+                            onModeChange = controller::setEditorMode,
+                            onOpenLog = { showActivityLog = true },
+                            onCycleTheme = controller::cycleThemeMode,
                         )
                     },
                     bottomBar = {
                         if (!isWide) {
-                            NavigationBar {
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                tonalElevation = 0.dp,
+                            ) {
                                 NavigationBarItem(
                                     selected = compactTab == 0,
                                     onClick = { compactTab = 0 },
@@ -183,30 +184,19 @@ fun App(
                         }
                     },
                 ) { innerPadding ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                    ) {
-                        SourceAndScopeBar(
-                            state = state,
-                            onOpenFolder = controller::openFolder,
-                            onAddFiles = controller::addFiles,
-                            onResetDemo = controller::resetDemo,
-                            onFilterChange = controller::setFilterQuery,
-                            onTargetChange = controller::setTarget,
-                            onToggleSubfolders = controller::setIncludeSubfolders,
-                            onToggleHidden = controller::setIncludeHidden,
-                            onToggleChangedOnly = controller::setChangedOnly,
-                        )
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                        val rulesPane: @Composable (Modifier) -> Unit = { mod ->
+                    val rulesContent: @Composable () -> Unit = {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            SourceCardHeader(
+                                state = state,
+                                onOpenFolder = controller::openFolder,
+                                onAddFiles = controller::addFiles,
+                                onResetDemo = controller::resetDemo,
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                             AnimatedContent(
                                 targetState = state.editorMode,
                                 transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                modifier = mod,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
                             ) { mode ->
                                 when (mode) {
                                     EditorMode.SIMPLE -> SimpleRulesPanel(
@@ -231,47 +221,86 @@ fun App(
                                         onOpenRenamePreset = { presetToRename = it },
                                         onDeletePreset = controller::deletePreset,
                                         onOpenImportPresets = { showImportPresets = true },
-                                        onExportPresets = {
-                                            controller.copyText(controller.exportPresetsJson())
-                                        },
+                                        onExportPresets = { controller.copyText(controller.exportPresetsJson()) },
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
                             }
                         }
+                    }
 
-                        val previewPane: @Composable (Modifier) -> Unit = { mod ->
-                            PreviewPane(
-                                items = state.visiblePreviewItems,
-                                summary = state.summary,
-                                hasSourceLoaded = state.rootRef != null,
-                                showSubfolderPaths = state.includeSubfolders,
-                                isScanning = state.isScanning,
-                                scannedCount = state.scannedCount,
-                                isExecuting = state.isExecuting,
-                                executionDone = state.executionDone,
-                                executionTotal = state.executionTotal,
-                                canExecute = state.canExecute,
-                                undoCount = state.undoStack.size,
-                                onCancelScan = controller::cancelScan,
-                                onExecute = controller::executeRename,
-                                onUndo = controller::undoLastBatch,
-                                modifier = mod,
-                            )
-                        }
+                    val previewContent: @Composable () -> Unit = {
+                        PreviewPane(
+                            items = state.visiblePreviewItems,
+                            summary = state.summary,
+                            hasSourceLoaded = state.rootRef != null,
+                            filterQuery = state.filterQuery,
+                            target = state.target,
+                            includeSubfolders = state.includeSubfolders,
+                            includeHidden = state.includeHidden,
+                            changedOnly = state.changedOnly,
+                            isScanning = state.isScanning,
+                            scannedCount = state.scannedCount,
+                            isExecuting = state.isExecuting,
+                            executionDone = state.executionDone,
+                            executionTotal = state.executionTotal,
+                            canExecute = state.canExecute,
+                            undoCount = state.undoStack.size,
+                            onFilterChange = controller::setFilterQuery,
+                            onTargetChange = controller::setTarget,
+                            onToggleSubfolders = controller::setIncludeSubfolders,
+                            onToggleHidden = controller::setIncludeHidden,
+                            onToggleChangedOnly = controller::setChangedOnly,
+                            onCancelScan = controller::cancelScan,
+                            onExecute = controller::executeRename,
+                            onUndo = controller::undoLastBatch,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
-                        if (isWide) {
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                rulesPane(Modifier.width(420.dp).fillMaxHeight())
-                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                previewPane(Modifier.weight(1f).fillMaxHeight())
+                    if (isWide) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Surface(
+                                modifier = Modifier.width(360.dp).fillMaxHeight(),
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                            ) {
+                                rulesContent()
                             }
-                        } else {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                if (compactTab == 0) {
-                                    rulesPane(Modifier.fillMaxSize())
-                                } else {
-                                    previewPane(Modifier.fillMaxSize())
+                            Surface(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                            ) {
+                                previewContent()
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Surface(
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            ) {
+                                AnimatedContent(
+                                    targetState = compactTab,
+                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                ) { tab ->
+                                    if (tab == 0) rulesContent() else previewContent()
                                 }
                             }
                         }
@@ -285,16 +314,6 @@ fun App(
                     onCopyLog = { controller.copyText(controller.formatActivityLogText()) },
                     onClearLog = controller::clearActivityLog,
                     onDismiss = { showActivityLog = false },
-                )
-            }
-
-            if (showSettings) {
-                SettingsDialog(
-                    themeMode = state.themeMode,
-                    language = state.language,
-                    onSelectTheme = controller::setThemeMode,
-                    onSelectLanguage = controller::setLanguage,
-                    onDismiss = { showSettings = false },
                 )
             }
 
@@ -336,249 +355,219 @@ fun App(
 }
 
 @Composable
-private fun NameCraftTopBar(
-    editorMode: EditorMode,
-    onModeChange: (EditorMode) -> Unit,
-    logCount: Int,
-    onOpenLog: () -> Unit,
-    onOpenSettings: () -> Unit,
+private fun NameCraftHeader(
+    state: NameCraftUiState,
     isCompact: Boolean,
+    onModeChange: (EditorMode) -> Unit,
+    onOpenLog: () -> Unit,
+    onCycleTheme: () -> Unit,
 ) {
     val s = LocalAppStrings.current
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
+    val themeIcon = when (state.themeMode) {
+        ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+        ThemeMode.LIGHT -> Icons.Rounded.LightMode
+        ThemeMode.DARK -> Icons.Rounded.DarkMode
+    }
+    val themeLabel = when (state.themeMode) {
+        ThemeMode.SYSTEM -> s.themeSystem
+        ThemeMode.LIGHT -> s.themeLight
+        ThemeMode.DARK -> s.themeDark
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
+                BrandMark(modifier = Modifier.size(28.dp))
                 Text(
                     text = s.appName,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
-
-                if (!isCompact) {
-                    ModeSegmentedControl(
-                        editorMode = editorMode,
-                        onModeChange = onModeChange,
-                    )
+                if (state.platformInfo.isDemoSandbox) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.tertiaryContainer)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = s.sandboxBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
                 }
+            }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onOpenLog) {
-                        BadgedBox(
-                            badge = {
-                                if (logCount > 0) {
-                                    Badge { Text(if (logCount > 99) "99+" else "$logCount") }
-                                }
+            if (!isCompact) {
+                PillSegmentedControl(
+                    options = listOf(EditorMode.SIMPLE, EditorMode.ADVANCED),
+                    selected = state.editorMode,
+                    onSelect = onModeChange,
+                    labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
+                    modifier = Modifier.width(220.dp),
+                    height = 34.dp,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                IconButton(onClick = onOpenLog, modifier = Modifier.size(36.dp)) {
+                    BadgedBox(
+                        badge = {
+                            if (state.activityLog.isNotEmpty()) {
+                                Badge { Text(if (state.activityLog.size > 99) "99+" else "${state.activityLog.size}") }
                             }
-                        ) {
-                            Icon(Icons.Rounded.History, contentDescription = s.activityLog)
                         }
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = s.settings)
+                    ) {
+                        Icon(
+                            Icons.Rounded.History,
+                            contentDescription = s.activityLog,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
-            }
-            if (isCompact) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ModeSegmentedControl(
-                        editorMode = editorMode,
-                        onModeChange = onModeChange,
-                        modifier = Modifier.fillMaxWidth(),
+                IconButton(onClick = onCycleTheme, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = themeIcon,
+                        contentDescription = s.themeToggleDesc(themeLabel),
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        }
+
+        if (isCompact) {
+            PillSegmentedControl(
+                options = listOf(EditorMode.SIMPLE, EditorMode.ADVANCED),
+                selected = state.editorMode,
+                onSelect = onModeChange,
+                labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
+                modifier = Modifier.fillMaxWidth(),
+                height = 34.dp,
+            )
         }
     }
 }
 
 @Composable
-private fun ModeSegmentedControl(
-    editorMode: EditorMode,
-    onModeChange: (EditorMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val s = LocalAppStrings.current
-    SingleChoiceSegmentedButtonRow(modifier = modifier) {
-        SegmentedButton(
-            selected = editorMode == EditorMode.SIMPLE,
-            onClick = { onModeChange(EditorMode.SIMPLE) },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-        ) {
-            Text(s.modeSimple)
-        }
-        SegmentedButton(
-            selected = editorMode == EditorMode.ADVANCED,
-            onClick = { onModeChange(EditorMode.ADVANCED) },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-        ) {
-            Text(s.modeAdvanced)
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SourceAndScopeBar(
+private fun SourceCardHeader(
     state: NameCraftUiState,
     onOpenFolder: () -> Unit,
     onAddFiles: () -> Unit,
     onResetDemo: () -> Unit,
-    onFilterChange: (String) -> Unit,
-    onTargetChange: (RenameTarget) -> Unit,
-    onToggleSubfolders: (Boolean) -> Unit,
-    onToggleHidden: (Boolean) -> Unit,
-    onToggleChangedOnly: (Boolean) -> Unit,
 ) {
     val s = LocalAppStrings.current
-    val restrictionNote = if (s.isChinese) {
-        state.platformInfo.restrictionNoteZh ?: state.platformInfo.restrictionNote
-    } else {
-        state.platformInfo.restrictionNote
-    }
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f),
             ) {
-                if (state.platformInfo.isDemoSandbox) {
-                    FilledTonalButton(onClick = onResetDemo) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(s.resetSample)
-                    }
-                } else {
-                    FilledTonalButton(onClick = onOpenFolder) {
-                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(s.openFolder)
-                    }
-                    if (state.platformInfo.supportsFilePicking) {
-                        OutlinedButton(onClick = onAddFiles) {
-                            Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(s.addFiles)
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = state.rootLabel ?: s.noFolderSelected,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.rootLabel != null) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                if (state.platformInfo.supportsDragAndDrop && state.rootRef == null) {
-                    Text(
-                        text = s.dropHint,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Icon(
+                    Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = state.rootLabel ?: s.noFolderSelected,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (state.rootLabel != null) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
-            if (restrictionNote != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+            if (state.platformInfo.isDemoSandbox) {
+                FilledTonalButton(
+                    onClick = onResetDemo,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(30.dp),
                 ) {
-                    Icon(
-                        Icons.Rounded.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.tertiary,
-                    )
-                    Text(
-                        text = restrictionNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(s.resetSample, style = MaterialTheme.typography.labelSmall)
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = onOpenFolder,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(30.dp),
+                ) {
+                    Text(s.openFolder, style = MaterialTheme.typography.labelSmall)
+                }
+                if (state.platformInfo.supportsFilePicking) {
+                    OutlinedButton(
+                        onClick = onAddFiles,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(s.addFiles, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
+        }
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+        val note = state.platformInfo.restrictionNote
+        if (note != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                OutlinedTextField(
-                    value = state.filterQuery,
-                    onValueChange = onFilterChange,
-                    placeholder = { Text(s.filterPlaceholder) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    singleLine = true,
-                    modifier = Modifier.width(260.dp),
+                Icon(
+                    Icons.Rounded.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = MaterialTheme.colorScheme.tertiary,
                 )
-
-                FilterChip(
-                    selected = state.target == RenameTarget.FILES_ONLY,
-                    onClick = { onTargetChange(RenameTarget.FILES_ONLY) },
-                    label = { Text(s.targetFiles) },
-                )
-                FilterChip(
-                    selected = state.target == RenameTarget.FOLDERS_ONLY,
-                    onClick = { onTargetChange(RenameTarget.FOLDERS_ONLY) },
-                    label = { Text(s.targetFolders) },
-                )
-                FilterChip(
-                    selected = state.target == RenameTarget.BOTH,
-                    onClick = { onTargetChange(RenameTarget.BOTH) },
-                    label = { Text(s.targetBoth) },
-                )
-                FilterChip(
-                    selected = state.includeSubfolders,
-                    onClick = { onToggleSubfolders(!state.includeSubfolders) },
-                    label = { Text(s.includeSubfolders) },
-                )
-                FilterChip(
-                    selected = state.includeHidden,
-                    onClick = { onToggleHidden(!state.includeHidden) },
-                    label = { Text(s.includeHidden) },
-                )
-                FilterChip(
-                    selected = state.changedOnly,
-                    onClick = { onToggleChangedOnly(!state.changedOnly) },
-                    label = { Text(s.changedOnly) },
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        } else if (state.platformInfo.supportsDragAndDrop && state.rootRef == null) {
+            Text(
+                text = s.dropHint,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

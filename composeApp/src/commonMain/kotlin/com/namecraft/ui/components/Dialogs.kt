@@ -2,8 +2,6 @@ package com.namecraft.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -12,11 +10,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,9 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.namecraft.engine.DateFormatter
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.model.ActivityLogEntry
-import com.namecraft.model.AppLanguage
 import com.namecraft.model.LogLevel
-import com.namecraft.model.ThemeMode
 
 @Composable
 fun ActivityLogDialog(
@@ -107,70 +100,6 @@ fun ActivityLogDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun SettingsDialog(
-    themeMode: ThemeMode,
-    language: AppLanguage,
-    onSelectTheme: (ThemeMode) -> Unit,
-    onSelectLanguage: (AppLanguage) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val s = LocalAppStrings.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(s.settings) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(s.themeLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = themeMode == ThemeMode.SYSTEM,
-                            onClick = { onSelectTheme(ThemeMode.SYSTEM) },
-                            label = { Text(s.themeSystem) },
-                        )
-                        FilterChip(
-                            selected = themeMode == ThemeMode.LIGHT,
-                            onClick = { onSelectTheme(ThemeMode.LIGHT) },
-                            label = { Text(s.themeLight) },
-                        )
-                        FilterChip(
-                            selected = themeMode == ThemeMode.DARK,
-                            onClick = { onSelectTheme(ThemeMode.DARK) },
-                            label = { Text(s.themeDark) },
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(s.languageLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = language == AppLanguage.SYSTEM,
-                            onClick = { onSelectLanguage(AppLanguage.SYSTEM) },
-                            label = { Text(s.langSystem) },
-                        )
-                        FilterChip(
-                            selected = language == AppLanguage.ENGLISH,
-                            onClick = { onSelectLanguage(AppLanguage.ENGLISH) },
-                            label = { Text(s.langEnglish) },
-                        )
-                        FilterChip(
-                            selected = language == AppLanguage.CHINESE,
-                            onClick = { onSelectLanguage(AppLanguage.CHINESE) },
-                            label = { Text(s.langChinese) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) { Text(s.close) }
-        },
-    )
-}
-
 @Composable
 fun PresetNameDialog(
     title: String,
@@ -184,12 +113,12 @@ fun PresetNameDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(
+            CompactTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(s.presetNameLabel) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = s.presetNameLabel,
+                placeholder = "Camera Cleanup",
+                height = 40.dp,
             )
         },
         dismissButton = {
@@ -216,21 +145,28 @@ fun PresetJsonImportDialog(
         onDismissRequest = onDismiss,
         title = { Text(s.presetImport) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CompactTextField(
                     value = rawJson,
                     onValueChange = { rawJson = it },
-                    label = { Text(s.presetJsonLabel) },
+                    label = s.presetJsonLabel,
+                    placeholder = """{"version":1,"presets":[...]}""",
                     isError = errorText != null,
-                    supportingText = errorText?.let { err -> { Text(err) } },
+                    singleLine = false,
                     minLines = 5,
-                    maxLines = 10,
-                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 )
+                if (errorText != null) {
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) { Text(s.cancel) }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         },
         confirmButton = {
             Button(

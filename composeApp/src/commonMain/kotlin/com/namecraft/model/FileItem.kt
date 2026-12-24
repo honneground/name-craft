@@ -70,9 +70,3 @@ enum class ThemeMode {
     LIGHT,
     DARK,
 }
-
-enum class AppLanguage {
-    SYSTEM,
-    ENGLISH,
-    CHINESE,
-}

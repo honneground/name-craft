@@ -19,7 +19,6 @@ import com.namecraft.App
 import com.namecraft.platform.AndroidFileSystemBridge
 import com.namecraft.platform.AndroidPlatformContext
 import com.namecraft.platform.AndroidStorage
-import com.namecraft.platform.AndroidSystemLocale
 import com.namecraft.state.NameCraftController
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -91,7 +90,6 @@ class MainActivity : ComponentActivity() {
             scope = appScope,
             fileSystem = fileSystemBridge,
             storage = storage,
-            systemIsChinese = AndroidSystemLocale.isChinese(applicationContext),
         )
 
         setContent {

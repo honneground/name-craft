@@ -71,8 +71,7 @@ class WasmFileSystem : PlatformFileSystem {
         supportsDragAndDrop = false,
         supportsFilePicking = false,
         isDemoSandbox = true,
-        restrictionNote = "Running in offline browser sandbox with a sample workspace. Rename and Undo work safely in memory.",
-        restrictionNoteZh = "当前运行于浏览器离线沙盒，已加载示例文件。重命名与撤销将在内存中完整演示。",
+        restrictionNote = "Offline browser sandbox with sample files. Rename and Undo run safely in memory.",
     )
 
     override val renameOperations: RenameOperations = VirtualRenameOperations(nodes)
@@ -164,8 +163,3 @@ actual fun createPlatformFileSystem(): PlatformFileSystem = WasmFileSystem()
 actual fun createPlatformStorage(): PlatformStorage = WasmStorage()
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 actual fun currentTimeMillis(): Long = jsDateNow().toLong()
-actual fun isSystemLanguageChinese(): Boolean = try {
-    window.navigator.language.lowercase().startsWith("zh")
-} catch (_: Throwable) {
-    false
-}

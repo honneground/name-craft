@@ -43,9 +43,9 @@ fun main() = application {
         state = windowState,
     ) {
         val bgColor = when (uiState.themeMode) {
-            ThemeMode.DARK -> Color(0x12, 0x11, 0x18)
-            ThemeMode.LIGHT -> Color(0xF7, 0xF5, 0xFC)
-            ThemeMode.SYSTEM -> Color(0xF7, 0xF5, 0xFC)
+            ThemeMode.DARK -> Color(0x10, 0x12, 0x18)
+            ThemeMode.LIGHT -> Color(0xF2, 0xF4, 0xFA)
+            ThemeMode.SYSTEM -> Color(0xF2, 0xF4, 0xFA)
         }
 
         DisposableEffect(window) {

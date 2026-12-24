@@ -16,7 +16,6 @@ data class PlatformInfo(
     val supportsFilePicking: Boolean = true,
     val isDemoSandbox: Boolean = false,
     val restrictionNote: String? = null,
-    val restrictionNoteZh: String? = null,
 )
 
 data class PickedSource(
@@ -57,4 +56,3 @@ interface PlatformStorage {
 expect fun createPlatformFileSystem(): PlatformFileSystem
 expect fun createPlatformStorage(): PlatformStorage
 expect fun currentTimeMillis(): Long
-expect fun isSystemLanguageChinese(): Boolean
