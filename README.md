@@ -4,6 +4,9 @@
 
 It combines a low-friction **Simple** mode for everyday renames with a composable **Advanced** rule pipeline, real-time character-level diff previews, proactive conflict detection, and a safe two-phase execution engine with one-click **Undo**.
 
+- **Web PWA (Try Online & Install Offline)**: https://honneground.github.io/name-craft/
+- **Downloads (Windows / macOS / Linux / Android)**: https://github.com/honneground/name-craft/releases
+
 ## Features
 
 - **Simple & Advanced Modes**
@@ -95,10 +98,11 @@ Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android
 ./gradlew :androidApp:assembleDebug
 ```
 
-## CI / Release
+## CI / Pages / Release
 
 - **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`, executing Desktop tests & build, Kotlin/Wasm production build, and Android debug build.
-- **Release** (`.github/workflows/release.yml`): Triggered on `v*` tags to build Windows, macOS (Apple Silicon), Linux, Android, and Web artifacts in parallel, generate `SHA256SUMS.txt`, and publish a GitHub Release.
+- **Web PWA** (`.github/workflows/pages.yml`): Automatically builds and deploys the offline-capable Kotlin/Wasm Progressive Web App to GitHub Pages on every push to `main`.
+- **Release** (`.github/workflows/release.yml`): Triggered on `v*` tags to build Windows (`.msi` / portable `.zip`), macOS Apple Silicon (`.dmg`), Linux (`.deb` / `.AppImage`), Android (signed `.apk`), and Web PWA (`.zip`) artifacts in parallel, generate `SHA256SUMS.txt`, and publish a GitHub Release.
 
 ## License
 

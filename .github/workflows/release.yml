@@ -19,6 +19,19 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Ensure WiX Toolset is on PATH
+        shell: pwsh
+        run: |
+          $wix = Get-ChildItem "C:\Program Files (x86)" -Filter "WiX Toolset*" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+          if ($wix) {
+            $bin = Join-Path $wix.FullName "bin"
+            if (Test-Path $bin) {
+              Write-Host "Adding WiX bin to PATH: $bin"
+              "$bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          } else {
+            Write-Host "WiX Toolset not found in Program Files (x86); letting jpackage/Compose resolve it."
+          }
       - name: Build MSI and portable distributable
         run: ./gradlew :composeApp:packageMsi :composeApp:createDistributable --no-daemon
       - name: Archive portable zip
@@ -54,7 +67,7 @@ jobs:
           path: dist/*
 
   linux:
-    name: Linux (DEB & Portable)
+    name: Linux (DEB & AppImage)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,14 +75,38 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build DEB and portable distributable
-        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable --no-daemon
-      - name: Archive Linux artifacts
+      - name: Install DEB packaging dependencies
         run: |
-          mkdir -p dist
+          sudo apt-get update
+          sudo apt-get install -y fakeroot binutils
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build DEB and distributable
+        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable --no-daemon
+      - name: Build AppImage and collect Linux artifacts
+        run: |
+          mkdir -p dist NameCraft.AppDir/usr
           cp composeApp/build/compose/binaries/main/deb/*.deb dist/
-          tar -czf dist/NameCraft-linux-x64-portable.tar.gz -C composeApp/build/compose/binaries/main/app "Name Craft"
+          cp -r "composeApp/build/compose/binaries/main/app/Name Craft/"* NameCraft.AppDir/usr/
+          cp composeApp/src/wasmJsMain/resources/icon-512.png NameCraft.AppDir/name-craft.png
+          cat > NameCraft.AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/Name Craft" "$@"
+          EOF
+          chmod +x NameCraft.AppDir/AppRun
+          cat > NameCraft.AppDir/name-craft.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Name Craft
+          Comment=Offline-first cross-platform batch file renamer
+          Exec=AppRun
+          Icon=name-craft
+          Categories=Utility;FileTools;
+          Terminal=false
+          EOF
+          curl -fsSL -o appimagetool-x86_64.AppImage "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool-x86_64.AppImage
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run NameCraft.AppDir dist/NameCraft-linux-x64.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts
@@ -97,7 +134,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > android-release.keystore
           fi
-      - name: Build Release APK
+      - name: Build signed Release APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android-release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -107,14 +144,14 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p dist
-          cp androidApp/build/outputs/apk/release/*.apk dist/
+          cp androidApp/build/outputs/apk/release/*.apk dist/NameCraft-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-artifacts
           path: dist/*
 
   web:
-    name: Web (Kotlin/Wasm)
+    name: Web (Kotlin/Wasm PWA)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -123,12 +160,13 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build Wasm production bundle
+      - name: Build Wasm PWA production bundle
         run: ./gradlew :composeApp:wasmJsBrowserDistribution --no-daemon
-      - name: Archive Web bundle
+      - name: Archive Web PWA bundle
         run: |
           mkdir -p dist
-          (cd composeApp/build/dist/wasmJs/productionExecutable && zip -r "${{ github.workspace }}/dist/NameCraft-web-wasm.zip" .)
+          touch composeApp/build/dist/wasmJs/productionExecutable/.nojekyll
+          (cd composeApp/build/dist/wasmJs/productionExecutable && zip -r "${{ github.workspace }}/dist/NameCraft-web-pwa.zip" .)
       - uses: actions/upload-artifact@v4
         with:
           name: web-artifacts
