@@ -9,18 +9,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,6 +27,47 @@ import com.namecraft.engine.DateFormatter
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.model.ActivityLogEntry
 import com.namecraft.model.LogLevel
+
+/** Dialogs open in a layer of their own, which would drop the interface size chosen in the settings. */
+@Composable
+private fun AppDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    text: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+    confirmButton: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val scaled: @Composable (@Composable () -> Unit) -> Unit = { content ->
+        CompositionLocalProvider(LocalDensity provides density, content = content)
+    }
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { scaled { Text(title, style = MaterialTheme.typography.titleLarge) } },
+        text = { scaled(text) },
+        dismissButton = { scaled(dismissButton) },
+        confirmButton = { scaled(confirmButton) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+    )
+}
+
+@Composable
+fun ConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        text = { Text(body) },
+        dismissButton = { AppButton(LocalAppStrings.current.cancel, onDismiss) },
+        confirmButton = { AppButton(confirmLabel, onConfirm, kind = ButtonKind.PRIMARY) },
+    )
+}
 
 @Composable
 fun ActivityLogDialog(
@@ -37,9 +77,9 @@ fun ActivityLogDialog(
     onDismiss: () -> Unit,
 ) {
     val s = LocalAppStrings.current
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(s.activityLog) },
+        title = s.activityLog,
         text = {
             if (entries.isEmpty()) {
                 Text(s.activityLogEmpty, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -90,13 +130,13 @@ fun ActivityLogDialog(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (entries.isNotEmpty()) {
-                    TextButton(onClick = onClearLog) { Text(s.clearRules) }
-                    TextButton(onClick = onCopyLog) { Text(s.copyLog) }
+                    AppButton(s.clearRules, onClearLog, kind = ButtonKind.PLAIN)
+                    AppButton(s.copyLog, onCopyLog, kind = ButtonKind.PLAIN)
                 }
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) { Text(s.close) }
+            AppButton(s.close, onDismiss, kind = ButtonKind.PRIMARY)
         },
     )
 }
@@ -108,19 +148,13 @@ fun PresetDeleteDialog(
     onDismiss: () -> Unit,
 ) {
     val s = LocalAppStrings.current
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(s.presetDeleteTitle(presetName)) },
+        title = s.presetDeleteTitle(presetName),
         text = { Text(s.presetDeleteBody) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } },
+        dismissButton = { AppButton(s.cancel, onDismiss) },
         confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) { Text(s.presetDelete) }
+            AppButton(s.presetDelete, onConfirm, kind = ButtonKind.DANGER)
         },
     )
 }
@@ -134,26 +168,20 @@ fun PresetNameDialog(
 ) {
     val s = LocalAppStrings.current
     var name by remember(initialName) { mutableStateOf(initialName) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = title,
         text = {
-            CompactTextField(
+            AppTextField(
                 value = name,
                 onValueChange = { name = it },
                 label = s.presetNameLabel,
                 placeholder = "Camera Cleanup",
-                height = 40.dp,
             )
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(s.cancel) }
-        },
+        dismissButton = { AppButton(s.cancel, onDismiss) },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(name) },
-                enabled = name.isNotBlank(),
-            ) { Text(s.save) }
+            AppButton(s.save, { onConfirm(name) }, kind = ButtonKind.PRIMARY, enabled = name.isNotBlank())
         },
     )
 }
@@ -166,12 +194,12 @@ fun PresetJsonImportDialog(
 ) {
     val s = LocalAppStrings.current
     var rawJson by remember { mutableStateOf("") }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(s.presetImport) },
+        title = s.presetImport,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                CompactTextField(
+                AppTextField(
                     value = rawJson,
                     onValueChange = { rawJson = it },
                     label = s.presetJsonLabel,
@@ -179,7 +207,7 @@ fun PresetJsonImportDialog(
                     isError = errorText != null,
                     singleLine = false,
                     minLines = 5,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    fontFamily = FontFamily.Monospace,
                 )
                 if (errorText != null) {
                     Text(
@@ -190,14 +218,9 @@ fun PresetJsonImportDialog(
                 }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(s.cancel) }
-        },
+        dismissButton = { AppButton(s.cancel, onDismiss) },
         confirmButton = {
-            Button(
-                onClick = { onImport(rawJson) },
-                enabled = rawJson.isNotBlank(),
-            ) { Text(s.apply) }
+            AppButton(s.apply, { onImport(rawJson) }, kind = ButtonKind.PRIMARY, enabled = rawJson.isNotBlank())
         },
     )
 }

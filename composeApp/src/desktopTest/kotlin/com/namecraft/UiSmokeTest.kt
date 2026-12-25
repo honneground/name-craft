@@ -5,14 +5,21 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
+import com.namecraft.model.AppSettings
+import com.namecraft.model.ChangePalette
+import com.namecraft.model.CornerStyle
+import com.namecraft.model.DarkStyle
 import com.namecraft.model.EditorMode
 import com.namecraft.model.FileItem
+import com.namecraft.model.SurfaceTint
 import com.namecraft.model.ThemeMode
+import com.namecraft.model.UiDensity
 import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
 import com.namecraft.platform.PickedSource
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.RuleKind
+import com.namecraft.ui.components.SettingsPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +32,7 @@ import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import java.nio.file.Files
+import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -58,10 +66,11 @@ class UiSmokeTest {
         height: Int = 780,
         dropping: Boolean = false,
         clicks: List<Offset> = emptyList(),
+        settingsPage: SettingsPage = SettingsPage.APPEARANCE,
     ) {
         val density = 1.5f
         val scene = ImageComposeScene((width * density).toInt(), (height * density).toInt(), Density(density)) {
-            App(controller, isDropTargetActive = dropping)
+            App(controller, isDropTargetActive = dropping, initialSettingsPage = settingsPage)
         }
         try {
             var time = 0L
@@ -87,7 +96,7 @@ class UiSmokeTest {
 
     private fun NameCraftController.loadSample() = loadSource { _, _ ->
         val names = listOf("IMG_1.JPG", "IMG_2.JPG", "IMG_10.JPG", "Vacation  Draft (Final).png", "notes.txt", "Report 2026.pdf")
-        PickedSource("/w", "Holiday 2026", (names + List(60) { "scan $it.png" }).map { FileItem("/w/$it", it, "/w") })
+        PickedSource("/w", "Holiday 2026", (names + List(60) { "scan $it.png" }).map { FileItem("/w/$it", it, "/w", sizeBytes = 1_234_567, lastModifiedMillis = 1_783_160_100_000) })
     }
 
     @Test
@@ -122,6 +131,45 @@ class UiSmokeTest {
     }
 
     @Test
+    fun settingsRenderAndApply() = runBlocking {
+        val c = controller("settings")
+        c.loadSample()
+        c.updateSimpleConfig { it.copy(find = "IMG_", replace = "Trip_") }
+        c.settle()
+        c.setSettingsOpen(true)
+        for (page in SettingsPage.entries) {
+            for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+                c.setThemeMode(theme)
+                val name = "settings-${page.name.lowercase()}-${theme.name.lowercase()}"
+                render(name, c, settingsPage = page)
+            }
+        }
+        render("settings-narrow", c, 400, 860)
+        // Text that forgets its color turns black, which nobody can read on a dark background.
+        val dark = ImageIO.read(File(output, "settings-appearance-dark.png"))
+        val title = (285..384).flatMap { x -> (135..160).map { y -> dark.getRGB(x, y) and 0xFF } }
+        assertTrue(title.max() > 180, "the dialog title is not visible in the dark theme")
+
+        c.setSettingsOpen(false)
+        c.updateSettings {
+            it.copy(
+                themeMode = ThemeMode.DARK, darkStyle = DarkStyle.BLACK, accent = 0x0F766E, corners = CornerStyle.ROUND,
+                density = UiDensity.COMPACT, monospacedNames = true, stripedRows = true, showGridLines = false,
+                changePalette = ChangePalette.BLUE_ORANGE, highContrast = true,
+            )
+        }
+        render("custom-black-compact", c)
+        c.updateSettings {
+            AppSettings(themeMode = ThemeMode.LIGHT, accent = 0xBE185D, surfaceTint = SurfaceTint.STRONG, corners = CornerStyle.SQUARE,
+                density = UiDensity.SPACIOUS, zoomPercent = 125, changePalette = ChangePalette.ACCENT, confirmRename = true)
+        }
+        render("custom-pink-large", c)
+        c.settle()
+        c.requestRename()
+        render("confirm-rename", c)
+    }
+
+    @Test
     fun clickingRenameRenamesFilesOnDisk() = runBlocking {
         val files = File(root, "files").apply { mkdirs() }
         listOf("a.txt", "b.txt").forEach { File(files, it).writeText(it) }
@@ -130,7 +178,7 @@ class UiSmokeTest {
         c.loadSource { sub, progress -> DesktopFileSystem().loadDroppedFiles(listOf(files), sub, progress) }
         c.updateSimpleConfig { it.copy(prefix = "new_") }
         c.settle()
-        render("wide-light-clicked", c, clicks = listOf(Offset(1095f, 740f)))
+        render("wide-light-clicked", c, clicks = listOf(Offset(1100f, 755f)))
         withTimeout(5_000) { c.state.first { it.undoStack.isNotEmpty() } }
         c.settle()
         assertTrue(File(files, "new_a.txt").exists() && File(files, "new_b.txt").exists())

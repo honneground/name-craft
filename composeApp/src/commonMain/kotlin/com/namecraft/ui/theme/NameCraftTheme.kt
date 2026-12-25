@@ -4,159 +4,128 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.namecraft.model.AppSettings
+import com.namecraft.model.CornerStyle
 import com.namecraft.model.ThemeMode
+import com.namecraft.model.UiDensity
 
-private val ExpressiveLightColors = lightColorScheme(
-    primary = Color(0xFF3E50B4),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE1E5FF),
-    onPrimaryContainer = Color(0xFF0E1B63),
-    secondary = Color(0xFF535A70),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE3E6F2),
-    onSecondaryContainer = Color(0xFF1A2033),
-    tertiary = Color(0xFF0E7478),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFC5F0F2),
-    onTertiaryContainer = Color(0xFF002426),
-    error = Color(0xFFB42318),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFEE4E2),
-    onErrorContainer = Color(0xFF55160C),
-    background = Color(0xFFF2F4FA),
-    onBackground = Color(0xFF161922),
-    surface = Color(0xFFF2F4FA),
-    onSurface = Color(0xFF161922),
-    surfaceVariant = Color(0xFFE6E9F2),
-    onSurfaceVariant = Color(0xFF565D6F),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF6F7FC),
-    surfaceContainer = Color(0xFFEDF0F7),
-    surfaceContainerHigh = Color(0xFFE5E8F1),
-    surfaceContainerHighest = Color(0xFFDCE0EC),
-    outline = Color(0xFF7B8296),
-    outlineVariant = Color(0xFFD2D7E4),
-)
-
-private val ExpressiveDarkColors = darkColorScheme(
-    primary = Color(0xFFB8C3FF),
-    onPrimary = Color(0xFF1B2870),
-    primaryContainer = Color(0xFF2A367A),
-    onPrimaryContainer = Color(0xFFE1E5FF),
-    secondary = Color(0xFFC2C8DC),
-    onSecondary = Color(0xFF272E42),
-    secondaryContainer = Color(0xFF262B38),
-    onSecondaryContainer = Color(0xFFE0E4F2),
-    tertiary = Color(0xFF6BD7DC),
-    onTertiary = Color(0xFF003639),
-    tertiaryContainer = Color(0xFF004F52),
-    onTertiaryContainer = Color(0xFFC5F0F2),
-    error = Color(0xFFFDA29B),
-    onError = Color(0xFF55160C),
-    errorContainer = Color(0xFF4D1D1A),
-    onErrorContainer = Color(0xFFFEE4E2),
-    background = Color(0xFF101218),
-    onBackground = Color(0xFFE6E9F2),
-    surface = Color(0xFF101218),
-    onSurface = Color(0xFFE6E9F2),
-    surfaceVariant = Color(0xFF282D3A),
-    onSurfaceVariant = Color(0xFF9EA5B8),
-    surfaceContainerLowest = Color(0xFF171A22),
-    surfaceContainerLow = Color(0xFF1C202A),
-    surfaceContainer = Color(0xFF212531),
-    surfaceContainerHigh = Color(0xFF272C3A),
-    surfaceContainerHighest = Color(0xFF303647),
-    outline = Color(0xFF6F7689),
-    outlineVariant = Color(0xFF2E3445),
-)
-
-private val ExpressiveShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(26.dp),
-)
-
+/** Sizes that follow the density and corner settings. Components use these, not their own numbers. */
 @Immutable
-data class DiffColors(
-    val addedBg: Color,
-    val addedFg: Color,
-    val removedBg: Color,
-    val removedFg: Color,
-    val warningBg: Color,
-    val warningFg: Color,
-    val changedRowWash: Color,
-    val errorRowWash: Color,
+data class UiMetrics(
+    val control: Dp,
+    val rowPadding: Dp,
+    val gap: Dp,
+    val section: Dp,
+    val edge: Dp,
+    val corner: RoundedCornerShape,
+    val cornerSmall: RoundedCornerShape,
+    val cornerLarge: RoundedCornerShape,
+    /** Font for file names and patterns. */
+    val nameFont: FontFamily,
 )
 
-private val LightDiffColors = DiffColors(
-    addedBg = Color(0xFFDCF6E5),
-    addedFg = Color(0xFF0E5A2C),
-    removedBg = Color(0xFFFFE0E0),
-    removedFg = Color(0xFF9E1C1C),
-    warningBg = Color(0xFFFEF2CC),
-    warningFg = Color(0xFF7A5200),
-    changedRowWash = Color(0xFFF5F7FF),
-    errorRowWash = Color(0xFFFFF5F5),
-)
+private fun metricsFor(settings: AppSettings): UiMetrics {
+    val radius = when (settings.corners) {
+        CornerStyle.SQUARE -> 0.dp
+        CornerStyle.ROUNDED -> 6.dp
+        CornerStyle.ROUND -> 14.dp
+    }
+    val corner = RoundedCornerShape(radius)
+    val small = RoundedCornerShape(radius * 0.67f)
+    val large = RoundedCornerShape(radius * 1.6f)
+    val font = if (settings.monospacedNames) FontFamily.Monospace else FontFamily.Default
+    return when (settings.density) {
+        UiDensity.COMPACT -> UiMetrics(28.dp, 3.dp, 6.dp, 10.dp, 12.dp, corner, small, large, font)
+        UiDensity.COMFORTABLE -> UiMetrics(34.dp, 7.dp, 8.dp, 16.dp, 16.dp, corner, small, large, font)
+        UiDensity.SPACIOUS -> UiMetrics(42.dp, 12.dp, 10.dp, 20.dp, 18.dp, corner, small, large, font)
+    }
+}
 
-private val DarkDiffColors = DiffColors(
-    addedBg = Color(0xFF163C27),
-    addedFg = Color(0xFF9BE8B8),
-    removedBg = Color(0xFF4B1E20),
-    removedFg = Color(0xFFFFB5B3),
-    warningBg = Color(0xFF3F310E),
-    warningFg = Color(0xFFF9DC82),
-    changedRowWash = Color(0xFF1D2233),
-    errorRowWash = Color(0xFF2A1C1E),
-)
+val LocalUi = staticCompositionLocalOf { metricsFor(AppSettings()) }
+val LocalDiffColors = staticCompositionLocalOf { diffColorsFor(AppSettings(), dark = false) }
 
-val LocalDiffColors = staticCompositionLocalOf { LightDiffColors }
+/** Few sizes and no extra letter spacing: this is a dense tool, not a poster. */
+private val AppTypography: Typography = run {
+    fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+        TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
+    Typography(
+        headlineSmall = style(20, 26, FontWeight.SemiBold),
+        titleLarge = style(18, 24, FontWeight.SemiBold),
+        titleMedium = style(15, 20, FontWeight.SemiBold),
+        titleSmall = style(13, 18, FontWeight.SemiBold),
+        bodyLarge = style(14, 20),
+        bodyMedium = style(13, 19),
+        bodySmall = style(12, 17),
+        labelLarge = style(13, 18, FontWeight.Medium),
+        labelMedium = style(12, 16, FontWeight.Medium),
+        labelSmall = style(11, 15, FontWeight.Medium),
+    )
+}
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun isDarkTheme(settings: AppSettings): Boolean = when (settings.themeMode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+
 @Composable
 fun NameCraftTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    settings: AppSettings = AppSettings(),
     dynamicLightColorScheme: ColorScheme? = null,
     dynamicDarkColorScheme: ColorScheme? = null,
     content: @Composable () -> Unit,
 ) {
-    val useDark = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+    val dark = isDarkTheme(settings)
+    val dynamic = (if (dark) dynamicDarkColorScheme else dynamicLightColorScheme).takeIf { settings.useSystemColors }
+    val colors = dynamic ?: remember(
+        dark, settings.accent, settings.darkStyle, settings.surfaceTint, settings.highContrast,
+    ) { colorSchemeFor(settings, dark) }
+    val diffColors = remember(dark, settings.accent, settings.changePalette) { diffColorsFor(settings, dark) }
+    val metrics = remember(settings.density, settings.corners, settings.monospacedNames) { metricsFor(settings) }
+
+    // Scales text, controls and spacing together, so nothing gets clipped at larger sizes.
+    val base = LocalDensity.current
+    val zoomed = remember(base, settings.zoomPercent) {
+        Density(base.density * settings.zoomPercent / 100f, base.fontScale)
     }
 
-    val colorScheme = if (useDark) {
-        dynamicDarkColorScheme ?: ExpressiveDarkColors
-    } else {
-        dynamicLightColorScheme ?: ExpressiveLightColors
-    }
-
-    val diffColors = if (useDark) DarkDiffColors else LightDiffColors
-
-    CompositionLocalProvider(LocalDiffColors provides diffColors) {
-        MaterialExpressiveTheme(
-            colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
-            shapes = ExpressiveShapes,
+    CompositionLocalProvider(
+        LocalDiffColors provides diffColors,
+        LocalUi provides metrics,
+        LocalDensity provides zoomed,
+    ) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = AppTypography,
+            shapes = Shapes(
+                extraSmall = metrics.cornerSmall,
+                small = metrics.corner,
+                medium = metrics.corner,
+                large = metrics.cornerLarge,
+                extraLarge = metrics.cornerLarge,
+            ),
         ) {
-            DisableSelection {
-                content()
-            }
+            // Without a Surface around it, text would default to black.
+            CompositionLocalProvider(LocalContentColor provides colors.onSurface) { DisableSelection(content) }
         }
     }
 }

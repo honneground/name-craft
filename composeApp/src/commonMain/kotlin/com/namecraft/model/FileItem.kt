@@ -64,9 +64,3 @@ enum class EditorMode {
     SIMPLE,
     ADVANCED,
 }
-
-enum class ThemeMode {
-    SYSTEM,
-    LIGHT,
-    DARK,
-}

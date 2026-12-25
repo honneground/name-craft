@@ -1,6 +1,6 @@
 # Name Craft
 
-**Name Craft** is a fast, offline-first, cross-platform batch file renamer built with **Kotlin**, **Compose Multiplatform**, and **Material 3 Expressive**.
+**Name Craft** is a fast, offline-first, cross-platform batch file renamer built with **Kotlin** and **Compose Multiplatform**.
 
 It combines a low-friction **Simple** mode for everyday renames with a composable **Advanced** rule pipeline, real-time character-level diff previews, proactive conflict detection, and a safe two-phase execution engine with one-click **Undo**.
 
@@ -23,7 +23,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - **Presets**: Save, load, rename, delete, and import/export rule pipelines as JSON.
 - **Real-Time Diff Preview & Validation**
   - Side-by-side `Current name → New name` with character-level insertion and deletion highlights.
-  - `Changed only` toggle to focus strictly on modified entries, and one click to show only items with issues.
+  - `Changes only` toggle to focus strictly on modified entries, and one click to show only items with issues.
   - Blocks execution automatically on duplicate target names, collisions with unselected siblings, empty or overlong names, illegal characters, trailing dots/spaces, and Windows reserved names (`CON`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`).
   - Non-blocking warnings for long paths and extension changes.
 - **Safe Two-Phase Rename & Undo**
@@ -35,7 +35,12 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - Processes directories deepest-first when renaming and shallowest-first when rolling back.
   - Automatically stores recent `{ oldRef, newRef }` mappings for one-click **Undo**, skipping items moved or deleted externally. Items that could not be restored can be retried.
   - Detailed **Activity Log** with one-click copy.
-- **Keyboard Shortcuts (Desktop)**: `Ctrl+O` open folder, `Ctrl+Enter` rename, `Ctrl+Shift+Z` undo the last rename (`⌘` on macOS).
+- **Keyboard Shortcuts (Desktop)**: `Ctrl+O` open folder, `Ctrl+Enter` rename, `Ctrl+Shift+Z` undo the last rename, `Ctrl+,` settings, `Ctrl+=` / `Ctrl+-` / `Ctrl+0` interface size (`⌘` on macOS).
+- **Settings** (applied immediately and kept between sessions)
+  - **Appearance**: light, dark or system theme, three dark styles (dim, dark, pure black), any accent color, background tint, high contrast, corner style, spacing, and interface size from 80% to 150%. Text colors adjust to stay readable with every accent.
+  - **File list**: how changed text is marked and in which colors (including a color-blind friendly pair), fixed-width names, icons, grid lines, row shading, columns, size and date formats, and sorting. The sort order also decides the numbering.
+  - **Renaming**: stop on taken names or add a number in one of several formats, continue numbering across batches, ask before renaming, and undo history length.
+  - **Startup and window**: reopen the last folder, keep rules between sessions, remember the window size, and keep the window on top.
 - **Scope Control**
   - Recursive **Subfolders** scanning with progress reporting and cancellation.
   - **Hidden** file toggle (off by default).
@@ -45,12 +50,12 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - Zero network permissions, zero telemetry, zero background requests.
   - Android 11+ (API 30+) uses **Storage Access Framework** (`ACTION_OPEN_DOCUMENT_TREE`) without requesting `MANAGE_EXTERNAL_STORAGE`.
 - **Theming & i18n-Ready Architecture**
-  - Material 3 Expressive with spring motion, `System / Light / Dark` themes, and dynamic colors on Android 12+.
+  - Color schemes generated from the accent color, or taken from the system on Android 12+.
   - Clean English UI with a retained i18n resource contract (`composeResources/values/strings.xml` + `AppStrings`) ready for future translations.
 
 ## Architecture
 
-- **`composeApp/src/commonMain`**: Shared Material 3 Expressive UI, state controller, Simple/Advanced rule models, diff engine, conflict validator, two-phase rename executor, and localization resources.
+- **`composeApp/src/commonMain`**: Shared UI, state controller, Simple/Advanced rule models, diff engine, conflict validator, two-phase rename executor, and localization resources.
 - **`composeApp/src/desktopMain`**: `java.nio.file` filesystem operations, drag-and-drop window integration, native file/folder pickers, and EXIF/image metadata reading via `metadata-extractor`.
 - **`composeApp/src/androidMain` & `androidApp`**: Native Storage Access Framework (`DocumentsContract` / `ContentResolver`) with recursive tree traversal for API 30+, plus standard storage compatibility for API 24–29.
 - **`composeApp/src/wasmJsMain`**: Kotlin/Wasm browser build with an interactive in-memory sandbox workspace.

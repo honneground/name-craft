@@ -1,5 +1,6 @@
 package com.namecraft.engine
 
+import com.namecraft.model.CopySuffixStyle
 import com.namecraft.model.FileItem
 import com.namecraft.model.PreviewItem
 import com.namecraft.model.PreviewSummary
@@ -19,6 +20,8 @@ object PreviewPipeline {
         target: RenameTarget,
         filterQuery: String,
         occupiedNames: Map<String, Set<String>> = emptyMap(),
+        /** When set, names that are already taken get a number instead of blocking the batch. */
+        copySuffix: CopySuffixStyle? = null,
         checkCancelled: () -> Unit = {},
     ): PreviewOutput {
         val matched = FilterEngine.filter(
@@ -29,24 +32,27 @@ object PreviewPipeline {
         )
         val pipeline = RuleEngine.compile(rules)
 
-        val candidates = ArrayList<PreviewItem>(matched.size)
-        for (i in matched.indices) {
+        val results = matched.mapIndexed { i, item ->
             checkCancelled()
-            val item = matched[i]
-            val result = pipeline.apply(item, i)
-            val isChanged = result.newName != item.name
-            val diff = if (isChanged) {
-                DiffAlgorithm.diff(item.name, result.newName)
-            } else {
-                DiffAlgorithm.diff(item.name, item.name)
-            }
-            candidates += PreviewItem(
+            pipeline.apply(item, i)
+        }
+        val newNames = if (copySuffix == null) {
+            results.map { it.newName }
+        } else {
+            FreeNames.resolve(matched, results.map { it.newName }, allItems, occupiedNames, copySuffix)
+        }
+
+        val candidates = matched.mapIndexed { i, item ->
+            checkCancelled()
+            val newName = newNames[i]
+            val diff = DiffAlgorithm.diff(item.name, newName)
+            PreviewItem(
                 item = item,
-                newName = result.newName,
-                isChanged = isChanged,
+                newName = newName,
+                isChanged = newName != item.name,
                 oldDiff = diff.oldSegments,
                 newDiff = diff.newSegments,
-                issues = result.issues,
+                issues = results[i].issues,
             )
         }
 

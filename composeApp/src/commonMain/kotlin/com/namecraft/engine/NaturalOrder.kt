@@ -1,6 +1,9 @@
 package com.namecraft.engine
 
+import com.namecraft.model.AppSettings
 import com.namecraft.model.FileItem
+import com.namecraft.model.SortKey
+import com.namecraft.model.splitName
 
 /** Orders names the way file managers do (`IMG_2` before `IMG_10`), which numbering depends on. */
 object NaturalOrder : Comparator<String> {
@@ -30,6 +33,21 @@ object NaturalOrder : Comparator<String> {
         }
         val byRemaining = (a.length - i).compareTo(b.length - j)
         return if (byRemaining != 0) byRemaining else a.compareTo(b)
+    }
+
+    /** Order of the list, which also decides which item gets which number. */
+    fun fileItems(settings: AppSettings): Comparator<FileItem> {
+        val names: Comparator<String> =
+            if (settings.naturalSort) NaturalOrder else compareBy<String> { it.lowercase() }.thenBy { it }
+        val byPath = compareBy(names) { item: FileItem -> item.relativeDisplayPath }
+        val byKey = when (settings.sortKey) {
+            SortKey.NAME -> byPath
+            SortKey.MODIFIED -> compareBy<FileItem> { it.lastModifiedMillis }.then(byPath)
+            SortKey.SIZE -> compareBy<FileItem> { it.sizeBytes }.then(byPath)
+            SortKey.TYPE -> compareBy<FileItem> { splitName(it.name, it.isDirectory).second.lowercase() }.then(byPath)
+        }
+        val directed = if (settings.sortDescending) byKey.reversed() else byKey
+        return if (settings.foldersFirst) compareBy<FileItem> { !it.isDirectory }.then(directed) else directed
     }
 
     /** Folders first, then natural order of the visible path. */

@@ -1,19 +1,12 @@
 package com.namecraft
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,36 +17,28 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
-import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Preview
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -65,30 +50,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.namecraft.i18n.EnglishStrings
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.model.EditorMode
-import com.namecraft.model.RulePreset
-import com.namecraft.model.ThemeMode
 import com.namecraft.platform.createPlatformFileSystem
 import com.namecraft.platform.createPlatformStorage
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
 import com.namecraft.ui.components.ActivityLogDialog
 import com.namecraft.ui.components.AdvancedRulesPanel
+import com.namecraft.ui.components.AppButton
 import com.namecraft.ui.components.BrandMark
-import com.namecraft.ui.components.PillSegmentedControl
-import com.namecraft.ui.components.PresetDeleteDialog
-import com.namecraft.ui.components.PresetJsonImportDialog
-import com.namecraft.ui.components.PresetNameDialog
+import com.namecraft.ui.components.ConfirmDialog
+import com.namecraft.ui.components.IconAction
 import com.namecraft.ui.components.PreviewPane
+import com.namecraft.ui.components.Segmented
+import com.namecraft.ui.components.SettingsDialog
+import com.namecraft.ui.components.SettingsPage
 import com.namecraft.ui.components.SimpleRulesPanel
-import com.namecraft.ui.components.WithTooltip
+import com.namecraft.ui.theme.LocalUi
 import com.namecraft.ui.theme.NameCraftTheme
 
 @Composable
@@ -109,225 +91,56 @@ fun App(
     dynamicLightColorScheme: ColorScheme? = null,
     dynamicDarkColorScheme: ColorScheme? = null,
     isDropTargetActive: Boolean = false,
+    initialSettingsPage: SettingsPage = SettingsPage.APPEARANCE,
 ) {
     val state by controller.state.collectAsState()
     val strings = EnglishStrings
-    val snackbarHostState = remember { SnackbarHostState() }
-
+    val snackbar = remember { SnackbarHostState() }
     var showActivityLog by remember { mutableStateOf(false) }
-    var showSavePreset by remember { mutableStateOf(false) }
-    var presetToDelete by remember { mutableStateOf<RulePreset?>(null) }
-    var presetToRename by remember { mutableStateOf<RulePreset?>(null) }
-    var showImportPresets by remember { mutableStateOf(false) }
     var compactTab by remember { mutableStateOf(0) }
 
     LaunchedEffect(state.statusBanner) {
-        val msg = state.statusBanner
-        if (msg != null) {
-            val result = snackbarHostState.showSnackbar(
-                message = msg,
-                actionLabel = if (state.bannerOffersUndo) strings.undoButton else null,
-                withDismissAction = true,
-                duration = if (state.bannerOffersUndo) SnackbarDuration.Long else SnackbarDuration.Short,
-            )
-            controller.dismissBanner()
-            if (result == SnackbarResult.ActionPerformed) controller.undoLastBatch()
-        }
+        val message = state.statusBanner ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            message = message,
+            actionLabel = if (state.bannerOffersUndo) strings.undoButton else null,
+            withDismissAction = true,
+            duration = if (state.bannerOffersUndo) SnackbarDuration.Long else SnackbarDuration.Short,
+        )
+        controller.dismissBanner()
+        if (result == SnackbarResult.ActionPerformed) controller.undoLastBatch()
     }
 
     CompositionLocalProvider(LocalAppStrings provides strings) {
-        NameCraftTheme(
-            themeMode = state.themeMode,
-            dynamicLightColorScheme = dynamicLightColorScheme,
-            dynamicDarkColorScheme = dynamicDarkColorScheme,
-        ) {
+        NameCraftTheme(state.settings, dynamicLightColorScheme, dynamicDarkColorScheme) {
+            val colors = MaterialTheme.colorScheme
             BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
-                val isWide = maxWidth >= 840.dp
-
-                Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = 60.dp)) },
-                    topBar = {
-                        NameCraftHeader(
-                            state = state,
-                            isCompact = !isWide,
-                            onModeChange = controller::setEditorMode,
-                            onOpenLog = { showActivityLog = true },
-                            onCycleTheme = controller::cycleThemeMode,
-                        )
-                    },
-                    bottomBar = {
-                        if (!isWide) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                tonalElevation = 0.dp,
-                            ) {
-                                NavigationBarItem(
-                                    selected = compactTab == 0,
-                                    onClick = { compactTab = 0 },
-                                    icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
-                                    label = { Text(strings.tabRules) },
-                                )
-                                NavigationBarItem(
-                                    selected = compactTab == 1,
-                                    onClick = { compactTab = 1 },
-                                    icon = {
-                                        BadgedBox(
-                                            badge = {
-                                                if (state.summary.blockingCount > 0) {
-                                                    Badge { Text("${state.summary.blockingCount}") }
-                                                } else if (state.summary.changedCount > 0) {
-                                                    Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                                                        Text("${state.summary.changedCount}")
-                                                    }
-                                                }
-                                            }
-                                        ) {
-                                            Icon(Icons.Rounded.Preview, contentDescription = null)
-                                        }
-                                    },
-                                    label = { Text(strings.tabPreview) },
-                                )
-                            }
-                        }
-                    },
-                ) { innerPadding ->
-                    val rulesContent: @Composable () -> Unit = {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            SourceCardHeader(
-                                state = state,
-                                isCompact = !isWide,
-                                onOpenFolder = controller::openFolder,
-                                onAddFiles = controller::addFiles,
-                                onResetDemo = controller::resetDemo,
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                            AnimatedContent(
-                                targetState = state.editorMode,
-                                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                            ) { mode ->
-                                when (mode) {
-                                    EditorMode.SIMPLE -> SimpleRulesPanel(
-                                        config = state.simpleConfig,
-                                        onUpdate = controller::updateSimpleConfig,
-                                        onClear = controller::clearCurrentRules,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                    EditorMode.ADVANCED -> AdvancedRulesPanel(
-                                        rules = state.advancedRules,
-                                        presets = state.presets,
-                                        activePresetId = state.activePresetId,
-                                        onAddRule = controller::addRule,
-                                        onUpdateRule = controller::updateRule,
-                                        onToggleEnabled = controller::toggleRuleEnabled,
-                                        onToggleCollapsed = controller::toggleRuleCollapsed,
-                                        onMoveRule = controller::moveRule,
-                                        onRemoveRule = controller::removeRule,
-                                        onClearRules = controller::clearCurrentRules,
-                                        onLoadPreset = controller::loadPreset,
-                                        onOpenSavePreset = { showSavePreset = true },
-                                        onOpenRenamePreset = { presetToRename = it },
-                                        onDeletePreset = { presetToDelete = it },
-                                        onOpenImportPresets = { showImportPresets = true },
-                                        onExportPresets = { controller.copyText(controller.exportPresetsJson()) },
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    val previewContent: @Composable () -> Unit = {
-                        PreviewPane(
-                            items = state.visiblePreviewItems,
-                            summary = state.summary,
-                            hasSourceLoaded = state.rootRef != null,
-                            filterQuery = state.filterQuery,
-                            target = state.target,
-                            includeSubfolders = state.includeSubfolders,
-                            includeHidden = state.includeHidden,
-                            changedOnly = state.changedOnly,
-                            isScanning = state.isScanning,
-                            scannedCount = state.scannedCount,
-                            isExecuting = state.isExecuting,
-                            executionDone = state.executionDone,
-                            executionTotal = state.executionTotal,
-                            canExecute = state.canExecute,
-                            undoCount = state.undoStack.size,
-                            rulesApplied = state.rulesApplied,
-                            issuesOnly = state.issuesOnly,
-                            supportsDrop = state.platformInfo.supportsDragAndDrop,
-                            supportsFilePicking = state.platformInfo.supportsFilePicking,
-                            onOpenFolder = controller::openFolder,
-                            onAddFiles = controller::addFiles,
-                            onToggleIssuesOnly = controller::setIssuesOnly,
-                            onReapplyRules = controller::reapplyRules,
-                            onFilterChange = controller::setFilterQuery,
-                            onTargetChange = controller::setTarget,
-                            onToggleSubfolders = controller::setIncludeSubfolders,
-                            onToggleHidden = controller::setIncludeHidden,
-                            onToggleChangedOnly = controller::setChangedOnly,
-                            onCancelScan = controller::cancelScan,
-                            onExecute = controller::executeRename,
-                            onUndo = controller::undoLastBatch,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
+                val isWide = maxWidth >= 760.dp
+                Column(Modifier.fillMaxSize()) {
+                    TopBar(state, controller, isWide, onOpenLog = { showActivityLog = true })
+                    HorizontalDivider(color = colors.outlineVariant)
                     if (isWide) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Surface(
-                                modifier = Modifier.width(360.dp).fillMaxHeight(),
-                                shape = RoundedCornerShape(22.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                            ) {
-                                rulesContent()
-                            }
-                            Surface(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                shape = RoundedCornerShape(22.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                            ) {
-                                previewContent()
-                            }
+                        Row(Modifier.weight(1f)) {
+                            RulesPane(state, controller, Modifier.width(332.dp).fillMaxHeight())
+                            VerticalDivider(color = colors.outlineVariant)
+                            PreviewPane(state, controller, Modifier.weight(1f).fillMaxHeight())
                         }
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        ) {
-                            Surface(
-                                modifier = Modifier.fillMaxSize(),
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                            ) {
-                                AnimatedContent(
-                                    targetState = compactTab,
-                                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                ) { tab ->
-                                    if (tab == 0) rulesContent() else previewContent()
-                                }
-                            }
+                        Box(Modifier.weight(1f)) {
+                            if (compactTab == 0) RulesPane(state, controller, Modifier.fillMaxSize())
+                            else PreviewPane(state, controller, Modifier.fillMaxSize())
                         }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        CompactTabs(state, compactTab) { compactTab = it }
                     }
                 }
+                SnackbarHost(
+                    hostState = snackbar,
+                    // Clear of the buttons at the bottom, which often come next.
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (isWide) 64.dp else 184.dp),
+                )
             }
 
             if (isDropTargetActive) DropOverlay()
@@ -340,306 +153,155 @@ fun App(
                     onDismiss = { showActivityLog = false },
                 )
             }
-
-            if (showSavePreset) {
-                PresetNameDialog(
-                    title = strings.presetSave,
-                    onConfirm = { name ->
-                        controller.savePreset(name)
-                        showSavePreset = false
-                    },
-                    onDismiss = { showSavePreset = false },
+            if (state.isSettingsOpen) {
+                SettingsDialog(
+                    settings = state.settings,
+                    platform = state.platformInfo,
+                    systemColorsAvailable = dynamicLightColorScheme != null,
+                    onChange = controller::updateSettings,
+                    onReset = controller::resetSettings,
+                    onDismiss = { controller.setSettingsOpen(false) },
+                    initialPage = initialSettingsPage,
                 )
             }
-
-            presetToRename?.let { target ->
-                PresetNameDialog(
-                    title = strings.presetRename,
-                    initialName = target.name,
-                    onConfirm = { name ->
-                        controller.renamePreset(target.id, name)
-                        presetToRename = null
-                    },
-                    onDismiss = { presetToRename = null },
-                )
-            }
-
-            presetToDelete?.let { target ->
-                PresetDeleteDialog(
-                    presetName = target.name,
-                    onConfirm = {
-                        controller.deletePreset(target.id)
-                        presetToDelete = null
-                    },
-                    onDismiss = { presetToDelete = null },
-                )
-            }
-
-            if (showImportPresets) {
-                PresetJsonImportDialog(
-                    errorText = state.presetError,
-                    onImport = { raw ->
-                        val result = controller.importPresetsJson(raw)
-                        if (result.isSuccess) showImportPresets = false
-                    },
-                    onDismiss = { showImportPresets = false },
+            if (state.isConfirmingRename) {
+                ConfirmDialog(
+                    title = strings.confirmRenameTitle(state.summary.changedCount),
+                    body = strings.confirmRenameBody(state.rootLabel ?: ""),
+                    confirmLabel = strings.renameButton(0),
+                    onConfirm = controller::executeRename,
+                    onDismiss = controller::dismissRenameConfirmation,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isWide: Boolean, onOpenLog: () -> Unit) {
+    val s = LocalAppStrings.current
+    val ui = LocalUi.current
+    val colors = MaterialTheme.colorScheme
+    val canLoad = !state.isExecuting
+    val isSandbox = state.platformInfo.isDemoSandbox
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = ui.edge, end = ui.gap, top = ui.gap, bottom = ui.gap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ui.gap),
+    ) {
+        BrandMark(Modifier.size(24.dp))
+        if (isWide) {
+            Text(s.appName, style = MaterialTheme.typography.titleMedium)
+            VerticalDivider(Modifier.height(20.dp).padding(horizontal = 4.dp), color = colors.outlineVariant)
+        }
+        Text(
+            text = state.rootLabel ?: if (isWide) s.noFolderSelected else s.appName,
+            modifier = Modifier.weight(1f),
+            style = if (isWide) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+            color = if (state.rootLabel == null && isWide) colors.onSurfaceVariant else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        when {
+            isSandbox && isWide -> AppButton(s.resetSample, controller::resetDemo, icon = Icons.Rounded.RestartAlt, enabled = canLoad)
+            isSandbox -> IconAction(Icons.Rounded.RestartAlt, s.resetSample, controller::resetDemo, enabled = canLoad)
+            isWide -> {
+                AppButton(s.openFolder, controller::openFolder, icon = Icons.Rounded.FolderOpen, enabled = canLoad)
+                if (state.platformInfo.supportsFilePicking) AppButton(s.addFiles, controller::addFiles, enabled = canLoad)
+            }
+            else -> {
+                IconAction(Icons.Rounded.FolderOpen, s.openFolder, controller::openFolder, enabled = canLoad)
+                if (state.platformInfo.supportsFilePicking) {
+                    IconAction(Icons.AutoMirrored.Rounded.NoteAdd, s.addFiles, controller::addFiles, enabled = canLoad)
+                }
+            }
+        }
+        IconAction(Icons.Rounded.History, s.activityLog, onOpenLog)
+        IconAction(Icons.Rounded.Settings, s.settings, { controller.setSettingsOpen(true) })
+    }
+}
+
+@Composable
+private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, modifier: Modifier) {
+    val s = LocalAppStrings.current
+    val ui = LocalUi.current
+    Column(modifier) {
+        Segmented(
+            options = listOf(EditorMode.SIMPLE, EditorMode.ADVANCED),
+            selected = state.editorMode,
+            onSelect = controller::setEditorMode,
+            labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
+            modifier = Modifier.fillMaxWidth().padding(start = ui.edge, end = ui.edge, top = ui.gap),
+        )
+        val content = Modifier.weight(1f).fillMaxWidth()
+        when (state.editorMode) {
+            EditorMode.SIMPLE -> SimpleRulesPanel(
+                config = state.simpleConfig,
+                onUpdate = controller::updateSimpleConfig,
+                onClear = controller::clearCurrentRules,
+                modifier = content,
+            )
+            EditorMode.ADVANCED -> AdvancedRulesPanel(state, controller, content)
+        }
+        if (state.platformInfo.isDemoSandbox) {
+            Text(
+                text = state.platformInfo.restrictionNote ?: "",
+                modifier = Modifier.padding(horizontal = ui.edge, vertical = ui.gap),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactTabs(state: NameCraftUiState, selected: Int, onSelect: (Int) -> Unit) {
+    val s = LocalAppStrings.current
+    val colors = MaterialTheme.colorScheme
+    NavigationBar(
+        modifier = Modifier.height(64.dp),
+        containerColor = colors.surface,
+        tonalElevation = 0.dp,
+        windowInsets = WindowInsets(0, 0, 0, 0),
+    ) {
+        NavigationBarItem(
+            selected = selected == 0,
+            onClick = { onSelect(0) },
+            icon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+            label = { Text(s.tabRules) },
+        )
+        NavigationBarItem(
+            selected = selected == 1,
+            onClick = { onSelect(1) },
+            icon = {
+                val issues = state.summary.blockingCount
+                val changes = state.summary.changedCount
+                BadgedBox(
+                    badge = {
+                        if (issues > 0) Badge { Text("$issues") }
+                        else if (changes > 0) Badge(containerColor = colors.primary, contentColor = colors.onPrimary) { Text("$changes") }
+                    },
+                ) { Icon(Icons.Rounded.Preview, contentDescription = null) }
+            },
+            label = { Text(s.tabPreview) },
+        )
     }
 }
 
 @Composable
 private fun DropOverlay() {
+    val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f))
-            .padding(20.dp)
-            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(22.dp)),
+            .background(colors.surface.copy(alpha = 0.95f))
+            .padding(16.dp)
+            .border(2.dp, colors.primary, LocalUi.current.cornerLarge),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                Icons.Rounded.FolderOpen,
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = LocalAppStrings.current.dropOverlay,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        }
-    }
-}
-
-@Composable
-private fun NameCraftHeader(
-    state: NameCraftUiState,
-    isCompact: Boolean,
-    onModeChange: (EditorMode) -> Unit,
-    onOpenLog: () -> Unit,
-    onCycleTheme: () -> Unit,
-) {
-    val s = LocalAppStrings.current
-    val themeIcon = when (state.themeMode) {
-        ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-        ThemeMode.LIGHT -> Icons.Rounded.LightMode
-        ThemeMode.DARK -> Icons.Rounded.DarkMode
-    }
-    val themeLabel = when (state.themeMode) {
-        ThemeMode.SYSTEM -> s.themeSystem
-        ThemeMode.LIGHT -> s.themeLight
-        ThemeMode.DARK -> s.themeDark
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(40.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                BrandMark(modifier = Modifier.size(28.dp))
-                Text(
-                    text = s.appName,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                if (state.platformInfo.isDemoSandbox) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.tertiaryContainer)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = s.sandboxBadge,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                    }
-                }
-            }
-
-            if (!isCompact) {
-                PillSegmentedControl(
-                    options = listOf(EditorMode.SIMPLE, EditorMode.ADVANCED),
-                    selected = state.editorMode,
-                    onSelect = onModeChange,
-                    labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
-                    modifier = Modifier.width(220.dp),
-                    height = 34.dp,
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                WithTooltip(s.activityLog) {
-                    IconButton(onClick = onOpenLog, modifier = Modifier.size(36.dp)) {
-                        BadgedBox(
-                            badge = {
-                                if (state.activityLog.isNotEmpty()) {
-                                    Badge { Text(if (state.activityLog.size > 99) "99+" else "${state.activityLog.size}") }
-                                }
-                            }
-                        ) {
-                            Icon(
-                                Icons.Rounded.History,
-                                contentDescription = s.activityLog,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                WithTooltip("${s.themeName}: $themeLabel") {
-                    IconButton(onClick = onCycleTheme, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = themeIcon,
-                            contentDescription = s.themeToggleDesc(themeLabel),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (isCompact) {
-            PillSegmentedControl(
-                options = listOf(EditorMode.SIMPLE, EditorMode.ADVANCED),
-                selected = state.editorMode,
-                onSelect = onModeChange,
-                labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
-                modifier = Modifier.fillMaxWidth(),
-                height = 34.dp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SourceCardHeader(
-    state: NameCraftUiState,
-    isCompact: Boolean,
-    onOpenFolder: () -> Unit,
-    onAddFiles: () -> Unit,
-    onResetDemo: () -> Unit,
-) {
-    val s = LocalAppStrings.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(
-                    Icons.Rounded.FolderOpen,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = state.rootLabel ?: s.noFolderSelected,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (state.rootLabel != null) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            if (state.platformInfo.isDemoSandbox) {
-                FilledTonalButton(
-                    onClick = onResetDemo,
-                    enabled = !state.isExecuting,
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp),
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(s.resetSample, style = MaterialTheme.typography.labelSmall)
-                }
-            } else {
-                FilledTonalButton(
-                    onClick = onOpenFolder,
-                    enabled = !state.isExecuting,
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(30.dp),
-                ) {
-                    Text(s.openFolder, style = MaterialTheme.typography.labelSmall)
-                }
-                if (state.platformInfo.supportsFilePicking) {
-                    OutlinedButton(
-                        onClick = onAddFiles,
-                        enabled = !state.isExecuting,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(30.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text(s.addFiles, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-        }
-
-        val note = state.platformInfo.restrictionNote
-        if (note != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    Icons.Rounded.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = MaterialTheme.colorScheme.tertiary,
-                )
-                Text(
-                    text = note,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else if (state.platformInfo.supportsDragAndDrop && state.rootRef == null && isCompact) {
-            Text(
-                text = s.dropHint,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Rounded.FolderOpen, null, Modifier.size(40.dp), tint = colors.primary)
+            Text(LocalAppStrings.current.dropOverlay, style = MaterialTheme.typography.titleLarge)
         }
     }
 }

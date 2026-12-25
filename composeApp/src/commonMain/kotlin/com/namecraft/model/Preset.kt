@@ -14,11 +14,3 @@ data class PresetBundle(
     val version: Int = 1,
     val presets: List<RulePreset>,
 )
-
-@Serializable
-data class AppSettings(
-    val themeMode: String = ThemeMode.SYSTEM.name,
-    val includeSubfolders: Boolean = false,
-    val includeHidden: Boolean = false,
-    val changedOnly: Boolean = false,
-)

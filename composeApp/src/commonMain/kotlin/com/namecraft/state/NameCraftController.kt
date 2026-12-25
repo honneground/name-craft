@@ -3,6 +3,7 @@ package com.namecraft.state
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.JournalRecovery
 import com.namecraft.engine.LogRenameJournal
+import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.PreviewPipeline
 import com.namecraft.engine.RefRemapper
 import com.namecraft.engine.RenameJournal
@@ -27,9 +28,13 @@ import com.namecraft.model.RenameRule
 import com.namecraft.model.RenameTarget
 import com.namecraft.model.ReplaceRule
 import com.namecraft.model.RulePreset
+import com.namecraft.model.SavedSession
 import com.namecraft.model.SimpleConfig
+import com.namecraft.model.SortKey
+import com.namecraft.model.TakenNamePolicy
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.TrimCleanRule
+import com.namecraft.model.UiDensity
 import com.namecraft.model.UndoBatch
 import com.namecraft.model.withCollapsed
 import com.namecraft.model.withEnabled
@@ -38,6 +43,7 @@ import com.namecraft.platform.AppendLog
 import com.namecraft.platform.PickedSource
 import com.namecraft.platform.PlatformFileSystem
 import com.namecraft.platform.PlatformInfo
+import com.namecraft.platform.PlatformKind
 import com.namecraft.platform.PlatformStorage
 import com.namecraft.platform.currentTimeMillis
 import kotlinx.coroutines.CancellationException
@@ -76,9 +82,7 @@ data class NameCraftUiState(
     /** Set when individual items were picked; rescans then stay limited to these. */
     val selectionRefs: List<String>? = null,
     val occupiedNames: Map<String, Set<String>> = emptyMap(),
-    val includeSubfolders: Boolean = false,
-    val includeHidden: Boolean = false,
-    val changedOnly: Boolean = false,
+    val settings: AppSettings = AppSettings(),
     val filterQuery: String = "",
     val target: RenameTarget = RenameTarget.FILES_ONLY,
     val editorMode: EditorMode = EditorMode.SIMPLE,
@@ -103,11 +107,17 @@ data class NameCraftUiState(
     val executionTotal: Int = 0,
     val undoStack: List<UndoBatch> = emptyList(),
     val activityLog: List<ActivityLogEntry> = emptyList(),
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val isSettingsOpen: Boolean = false,
+    /** True while the user is asked whether to go ahead with the rename. */
+    val isConfirmingRename: Boolean = false,
     val statusBanner: String? = null,
     val bannerOffersUndo: Boolean = false,
     val presetError: String? = null,
 ) {
+    val includeSubfolders: Boolean get() = settings.includeSubfolders
+    val includeHidden: Boolean get() = settings.includeHidden
+    val changedOnly: Boolean get() = settings.changedOnly
+
     val activeRules: List<RenameRule>
         get() = when (editorMode) {
             EditorMode.SIMPLE -> simpleConfig.toRules()
@@ -119,6 +129,8 @@ data class NameCraftUiState(
             issuesOnly && (summary.blockingCount > 0 || summary.warningCount > 0) ->
                 previewItems.filter { it.issues.isNotEmpty() }
             changedOnly && !rulesApplied -> previewItems.filter { it.isChanged || it.hasBlockingIssue }
+            settings.groupChanged && !rulesApplied ->
+                previewItems.partition { it.isChanged || it.hasBlockingIssue }.let { (changed, rest) -> changed + rest }
             else -> previewItems
         }
     }
@@ -140,12 +152,19 @@ class NameCraftController(
         prettyPrint = true
         ignoreUnknownKeys = true
         encodeDefaults = true
+        // An option this version does not know falls back to its default.
+        coerceInputValues = true
     }
 
     private val compactJson = Json { ignoreUnknownKeys = true }
 
+    /** Fingers need larger targets than a mouse. */
+    private val defaultSettings = AppSettings(
+        density = if (fileSystem.info.kind == PlatformKind.ANDROID) UiDensity.SPACIOUS else UiDensity.COMFORTABLE,
+    )
+
     private val _state = MutableStateFlow(
-        NameCraftUiState(platformInfo = fileSystem.info)
+        NameCraftUiState(platformInfo = fileSystem.info, settings = defaultSettings)
     )
     val state: StateFlow<NameCraftUiState> = _state.asStateFlow()
 
@@ -154,6 +173,7 @@ class NameCraftController(
     private var scanJob: Job? = null
     private var subfoldersBeforeRescan: Boolean? = null
     private var previewJob: Job? = null
+    private var sessionJob: Job? = null
     private var ruleIdCounter = 1L
 
     init {
@@ -163,6 +183,7 @@ class NameCraftController(
         } else {
             scope.launch {
                 withContext(Dispatchers.Default) { recoverInterruptedBatch() }
+                reopenLastFolder()
             }
         }
     }
@@ -170,13 +191,17 @@ class NameCraftController(
     private fun loadPersistedState() {
         storage.readText(KEY_SETTINGS)?.let { raw ->
             runCatching { json.decodeFromString<AppSettings>(raw) }.getOrNull()?.let { saved ->
-                val theme = runCatching { ThemeMode.valueOf(saved.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
+                _state.update { it.copy(settings = saved.sanitized()) }
+            }
+        }
+
+        if (_state.value.settings.restoreRules) {
+            readSession()?.let { session ->
                 _state.update {
                     it.copy(
-                        themeMode = theme,
-                        includeSubfolders = saved.includeSubfolders,
-                        includeHidden = saved.includeHidden,
-                        changedOnly = saved.changedOnly,
+                        editorMode = session.editorMode,
+                        simpleConfig = session.simpleConfig,
+                        advancedRules = session.advancedRules,
                     )
                 }
             }
@@ -197,20 +222,86 @@ class NameCraftController(
         if (fileSystem.info.isDemoSandbox) return
         storage.readText(KEY_UNDO)?.let { raw ->
             runCatching { json.decodeFromString<List<UndoBatch>>(raw) }.getOrNull()?.let { history ->
-                _state.update { it.copy(undoStack = history.take(MAX_UNDO_BATCHES)) }
+                _state.update { it.copy(undoStack = history) }
             }
         }
     }
 
-    private fun persistSettings() {
+    /** Applies and stores a change to the settings, and refreshes whatever depends on it. */
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val before = _state.value.settings
+        val after = transform(before).sanitized()
+        if (after == before) return
+        _state.update { it.copy(settings = after) }
+        storage.writeText(KEY_SETTINGS, json.encodeToString(after))
+
+        if (!after.restoreRules && !after.reopenLastFolder) {
+            if (before.restoreRules || before.reopenLastFolder) storage.writeText(KEY_SESSION, "{}")
+        } else if (after.restoreRules != before.restoreRules || after.reopenLastFolder != before.reopenLastFolder) {
+            persistSession()
+        }
+
+        val reordered = sortFields(after) != sortFields(before)
+        if (reordered) {
+            _state.update {
+                it.copy(allItems = it.allItems.sortedWith(NaturalOrder.fileItems(after)), isPreviewStale = true)
+            }
+        }
+        val namesAffected = after.takenNames != before.takenNames || after.copySuffix != before.copySuffix ||
+            after.includeHidden != before.includeHidden
+        if (reordered || namesAffected) schedulePreview(immediate = true)
+    }
+
+    private fun sortFields(s: AppSettings) = listOf(s.sortKey, s.sortDescending, s.naturalSort, s.foldersFirst)
+
+    fun resetSettings() = updateSettings { it.reset(defaultSettings) }
+
+    fun setSettingsOpen(open: Boolean) = _state.update { it.copy(isSettingsOpen = open) }
+
+    /** Moves the interface size by [steps]; 0 returns to 100 %. */
+    fun zoom(steps: Int) = updateSettings { current ->
+        val sizes = AppSettings.ZOOM_STEPS
+        val nearest = sizes.indices.minBy { kotlin.math.abs(sizes[it] - current.zoomPercent) }
+        current.copy(zoomPercent = if (steps == 0) 100 else sizes[(nearest + steps).coerceIn(sizes.indices)])
+    }
+
+    /** Sorts by [key], or flips the direction when it already is the sort column. */
+    fun sortBy(key: SortKey) = updateSettings {
+        if (it.sortKey == key) it.copy(sortDescending = !it.sortDescending) else it.copy(sortKey = key, sortDescending = false)
+    }
+
+    private fun readSession(): SavedSession? =
+        storage.readText(KEY_SESSION)?.let { runCatching { json.decodeFromString<SavedSession>(it) }.getOrNull() }
+
+    /** Stores only what the user asked to have back at the next start. */
+    private fun persistSession() {
         val s = _state.value
-        val payload = AppSettings(
-            themeMode = s.themeMode.name,
-            includeSubfolders = s.includeSubfolders,
-            includeHidden = s.includeHidden,
-            changedOnly = s.changedOnly,
+        if (fileSystem.info.isDemoSandbox && !s.settings.restoreRules) return
+        if (!s.settings.restoreRules && !s.settings.reopenLastFolder) return
+        // Individually picked items are not a folder that could be opened again.
+        val folder = if (s.settings.reopenLastFolder && s.selectionRefs == null) s.rootRef else null
+        val rules = s.settings.restoreRules
+        val session = SavedSession(
+            rootRef = folder,
+            rootLabel = if (folder != null) s.rootLabel else null,
+            editorMode = if (rules) s.editorMode else EditorMode.SIMPLE,
+            simpleConfig = if (rules) s.simpleConfig else SimpleConfig(),
+            advancedRules = if (rules) s.advancedRules else emptyList(),
         )
-        storage.writeText(KEY_SETTINGS, json.encodeToString(payload))
+        storage.writeText(KEY_SESSION, json.encodeToString(session))
+    }
+
+    private fun reopenLastFolder() {
+        val snapshot = _state.value
+        if (!snapshot.settings.reopenLastFolder || snapshot.rootRef != null || snapshot.isScanning) return
+        val session = readSession() ?: return
+        val rootRef = session.rootRef ?: return
+        // Startup may just have offered to restore an interrupted batch; keep that message.
+        launchScan(currentStrings().lastFolderMissing, keepBanner = true) { onProgress ->
+            val items = fileSystem.scanRoot(rootRef, _state.value.includeSubfolders, onProgress)
+            // The folder may be gone or on a drive that is not connected.
+            if (items.isEmpty()) null else PickedSource(rootRef, session.rootLabel ?: rootRef, items)
+        }
     }
 
     private fun persistPresets() {
@@ -258,12 +349,13 @@ class NameCraftController(
     /** Runs [load] as the only active scan. Results and errors of a superseded scan are ignored. */
     private fun launchScan(
         fallbackError: String,
+        keepBanner: Boolean = false,
         load: suspend (onProgress: (Int) -> Unit) -> PickedSource?,
     ) {
         if (_state.value.isExecuting) return
         scanJob?.cancel()
         val generation = ++scanGeneration
-        _state.update { it.copy(isScanning = true, scannedCount = 0, statusBanner = null) }
+        _state.update { it.copy(isScanning = true, scannedCount = 0, statusBanner = if (keepBanner) it.statusBanner else null) }
         scanJob = scope.launch {
             try {
                 val picked = load { count ->
@@ -284,12 +376,14 @@ class NameCraftController(
 
     private fun applySource(source: PickedSource) {
         subfoldersBeforeRescan = null
-        val items = source.items.distinctBy { it.id }
+        val items = source.items.arranged()
         _state.update {
             it.copy(
                 rootRef = source.rootRef,
                 rootLabel = source.label,
                 allItems = items,
+                // Together with the items, so nobody sees them next to the previous preview.
+                isPreviewStale = true,
                 selectionRefs = source.selectionRefs,
                 occupiedNames = source.occupiedNames,
                 isScanning = false,
@@ -299,21 +393,24 @@ class NameCraftController(
             )
         }
         schedulePreview(immediate = true)
+        persistSession()
     }
+
+    private fun List<FileItem>.arranged(): List<FileItem> =
+        distinctBy { it.id }.sortedWith(NaturalOrder.fileItems(_state.value.settings))
 
     fun cancelScan() {
         scanJob?.cancel()
         val previous = subfoldersBeforeRescan
         subfoldersBeforeRescan = null
-        _state.update { it.copy(isScanning = false, includeSubfolders = previous ?: it.includeSubfolders) }
-        if (previous != null) persistSettings()
+        _state.update { it.copy(isScanning = false) }
+        if (previous != null) updateSettings { it.copy(includeSubfolders = previous) }
     }
 
     fun setIncludeSubfolders(enabled: Boolean) {
         val before = _state.value
         if (before.isExecuting) return
-        _state.update { it.copy(includeSubfolders = enabled) }
-        persistSettings()
+        updateSettings { it.copy(includeSubfolders = enabled) }
         if (before.rootRef == null) return
         val firstChange = subfoldersBeforeRescan ?: before.includeSubfolders
         launchScan("Rescan failed") { onProgress -> rescanCurrentSource(onProgress) }
@@ -331,16 +428,9 @@ class NameCraftController(
             ?: PickedSource(rootRef, label, emptyList(), selectionRefs = selection)
     }
 
-    fun setIncludeHidden(enabled: Boolean) {
-        _state.update { it.copy(includeHidden = enabled) }
-        persistSettings()
-        schedulePreview(immediate = true)
-    }
+    fun setIncludeHidden(enabled: Boolean) = updateSettings { it.copy(includeHidden = enabled) }
 
-    fun setChangedOnly(enabled: Boolean) {
-        _state.update { it.copy(changedOnly = enabled) }
-        persistSettings()
-    }
+    fun setChangedOnly(enabled: Boolean) = updateSettings { it.copy(changedOnly = enabled) }
 
     fun setIssuesOnly(enabled: Boolean) {
         _state.update { it.copy(issuesOnly = enabled) }
@@ -538,19 +628,10 @@ class NameCraftController(
         }
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        _state.update { it.copy(themeMode = mode) }
-        persistSettings()
-    }
+    fun setThemeMode(mode: ThemeMode) = updateSettings { it.copy(themeMode = mode) }
 
-    fun cycleThemeMode() {
-        val next = when (_state.value.themeMode) {
-            ThemeMode.SYSTEM -> ThemeMode.LIGHT
-            ThemeMode.LIGHT -> ThemeMode.DARK
-            ThemeMode.DARK -> ThemeMode.SYSTEM
-        }
-        setThemeMode(next)
-    }
+    /** Stores what is still pending; call before the app closes. */
+    fun flush() = persistSession()
 
     fun dismissBanner() {
         _state.update { it.copy(statusBanner = null, bannerOffersUndo = false) }
@@ -574,7 +655,17 @@ class NameCraftController(
         _state.update { it.copy(activityLog = emptyList()) }
     }
 
+    /** Renames, or asks first when the user wants that. */
+    fun requestRename() {
+        val snapshot = _state.value
+        if (!snapshot.canExecute || snapshot.isSettingsOpen) return
+        if (snapshot.settings.confirmRename) _state.update { it.copy(isConfirmingRename = true) } else executeRename()
+    }
+
+    fun dismissRenameConfirmation() = _state.update { it.copy(isConfirmingRename = false) }
+
     fun executeRename() {
+        _state.update { it.copy(isConfirmingRename = false) }
         val snapshot = _state.value
         if (!snapshot.canExecute) return
         if (snapshot.isPreviewStale) {
@@ -596,16 +687,17 @@ class NameCraftController(
             if (done != null) {
                 _state.update { state ->
                     state.copy(
-                        undoStack = (listOf(done) + state.undoStack).take(MAX_UNDO_BATCHES),
+                        undoStack = (listOf(done) + state.undoStack).take(state.settings.undoLimit),
                         selectionRefs = state.selectionRefs?.let { RefRemapper.forward(it, done.mappings) },
                         rulesApplied = true,
-                    )
+                    ).let { if (it.settings.continueNumbering) it.withNumberingAfter(snapshot.previewItems.size) else it }
                 }
             }
             recordResult(
                 result = result,
                 message = currentStrings().executionDone(result.succeeded, result.failed, result.skipped),
                 offersUndo = done != null,
+                quiet = !snapshot.settings.showResultMessage && result.failed == 0,
             )
         }
     }
@@ -638,15 +730,32 @@ class NameCraftController(
                 result = result,
                 message = currentStrings().undoDone(result.succeeded, result.failed, result.skipped),
                 offersUndo = false,
+                quiet = !snapshot.settings.showResultMessage && result.failed == 0 && result.skipped == 0,
             )
         }
     }
 
     private fun newToken() = "${currentTimeMillis()}_${ruleIdCounter++}"
 
-    private fun recordResult(result: ExecutionResult, message: String, offersUndo: Boolean) {
+    /** Moves every active numbering on by [count] items, so the next batch carries on from there. */
+    private fun NameCraftUiState.withNumberingAfter(count: Int): NameCraftUiState {
+        fun next(start: Int, step: Int) =
+            (start.toLong() + step.toLong() * count).coerceIn(-999_999_999L, 999_999_999L).toInt()
+        return when (editorMode) {
+            EditorMode.SIMPLE ->
+                if (!simpleConfig.numberingEnabled) this
+                else copy(simpleConfig = simpleConfig.copy(numberStart = next(simpleConfig.numberStart, 1)))
+            EditorMode.ADVANCED -> copy(
+                advancedRules = advancedRules.map {
+                    if (it is NumberingRule && it.enabled) it.copy(start = next(it.start, it.step)) else it
+                },
+            )
+        }
+    }
+
+    private fun recordResult(result: ExecutionResult, message: String, offersUndo: Boolean, quiet: Boolean) {
         _state.update { it.copy(activityLog = (result.logs + it.activityLog).take(MAX_LOG_ENTRIES)) }
-        showBanner(message, offersUndo)
+        if (!quiet) showBanner(message, offersUndo)
     }
 
     /**
@@ -699,7 +808,7 @@ class NameCraftController(
                     it.copy(
                         isExecuting = false,
                         isPreviewStale = true,
-                        allItems = source?.items?.distinctBy(FileItem::id) ?: it.allItems,
+                        allItems = source?.items?.arranged() ?: it.allItems,
                         occupiedNames = source?.occupiedNames ?: it.occupiedNames,
                     )
                 }
@@ -723,7 +832,7 @@ class NameCraftController(
             _state.update { state ->
                 state.copy(
                     undoStack = (listOf(batch) + state.undoStack.filterNot { it.id == batch.id })
-                        .take(MAX_UNDO_BATCHES),
+                        .take(state.settings.undoLimit),
                     statusBanner = currentStrings().interruptedBatch(batch.mappings.size),
                     bannerOffersUndo = true,
                 )
@@ -733,9 +842,20 @@ class NameCraftController(
         storage.deleteLeftoverLog(KEY_JOURNAL)
     }
 
+    /** Every rule change ends up in [schedulePreview]; typing should not write a file per key. */
+    private fun scheduleSessionSave() {
+        if (!_state.value.settings.restoreRules) return
+        sessionJob?.cancel()
+        sessionJob = scope.launch {
+            delay(SESSION_DEBOUNCE_MS)
+            persistSession()
+        }
+    }
+
     private fun schedulePreview(immediate: Boolean = false) {
         previewJob?.cancel()
         _state.update { it.copy(isPreviewStale = true) }
+        scheduleSessionSave()
         previewJob = scope.launch {
             if (!immediate) {
                 delay(PREVIEW_DEBOUNCE_MS)
@@ -749,6 +869,7 @@ class NameCraftController(
                     target = snap.target,
                     filterQuery = snap.filterQuery,
                     occupiedNames = snap.occupiedNames,
+                    copySuffix = snap.settings.copySuffix.takeIf { snap.settings.takenNames == TakenNamePolicy.ADD_NUMBER },
                     checkCancelled = { ensureActive() },
                 )
             }
@@ -765,12 +886,13 @@ class NameCraftController(
 
     companion object {
         private const val KEY_SETTINGS = "settings"
+        private const val KEY_SESSION = "session"
         private const val KEY_PRESETS = "presets"
         private const val KEY_PRESETS_BACKUP = "presets_unreadable"
         private const val KEY_UNDO = "undo_history"
         private const val KEY_JOURNAL = "rename_journal"
         private const val MAX_LOG_ENTRIES = 5_000
-        private const val MAX_UNDO_BATCHES = 20
         private const val PREVIEW_DEBOUNCE_MS = 45L
+        private const val SESSION_DEBOUNCE_MS = 400L
     }
 }

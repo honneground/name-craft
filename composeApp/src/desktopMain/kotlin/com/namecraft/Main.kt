@@ -1,6 +1,5 @@
 package com.namecraft
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -9,6 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.decodeToImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -16,16 +18,21 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
-import com.namecraft.model.ThemeMode
 import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
+import com.namecraft.platform.WindowsTitleBar
 import com.namecraft.state.NameCraftController
+import com.namecraft.ui.theme.colorSchemeFor
+import com.namecraft.ui.theme.isDarkTheme
 import java.awt.Color
 import java.awt.Dimension
+import java.awt.GraphicsEnvironment
 import java.awt.datatransfer.DataFlavor
 import java.awt.dnd.DnDConstants
 import java.awt.dnd.DropTarget
@@ -36,7 +43,6 @@ import java.awt.dnd.DropTargetEvent
 import java.io.File
 
 fun main() = application {
-    val windowState = rememberWindowState(width = 1180.dp, height = 780.dp)
     val scope = rememberCoroutineScope()
     val desktopFs = remember { DesktopFileSystem() }
     val storage = remember { DesktopStorage() }
@@ -48,29 +54,77 @@ fun main() = application {
         )
     }
     val uiState by controller.state.collectAsState()
+    val windowState = remember {
+        val saved = controller.state.value.settings
+        val size = if (saved.rememberWindow) DpSize(saved.windowWidth.dp, saved.windowHeight.dp) else DpSize(1180.dp, 780.dp)
+        // A smaller screen than last time must not push the window's buttons out of reach.
+        val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        WindowState(
+            placement = if (saved.rememberWindow && saved.windowMaximized) WindowPlacement.Maximized else WindowPlacement.Floating,
+            size = DpSize(size.width.coerceAtMost(screen.width.dp), size.height.coerceAtMost(screen.height.dp)),
+        )
+    }
+    val icon = remember {
+        object {}.javaClass.getResourceAsStream("/icon.png")!!.use { BitmapPainter(it.readAllBytes().decodeToImageBitmap()) }
+    }
+
+    fun saveWindow() = controller.updateSettings {
+        val maximized = windowState.placement == WindowPlacement.Maximized
+        if (!it.rememberWindow || windowState.isMinimized) it
+        else if (maximized) it.copy(windowMaximized = true)
+        else it.copy(
+            windowMaximized = false,
+            windowWidth = windowState.size.width.value.toInt(),
+            windowHeight = windowState.size.height.value.toInt(),
+        )
+    }
 
     var isDropTargetActive by remember { mutableStateOf(false) }
 
     // Closing ends the process, so let a running batch finish first.
     var closeRequested by remember { mutableStateOf(false) }
     LaunchedEffect(closeRequested, uiState.isExecuting) {
-        if (closeRequested && !uiState.isExecuting) exitApplication()
+        if (closeRequested && !uiState.isExecuting) {
+            saveWindow()
+            controller.flush()
+            exitApplication()
+        }
     }
 
     Window(
         onCloseRequest = { closeRequested = true },
         title = "Name Craft",
         state = windowState,
+        icon = icon,
+        alwaysOnTop = uiState.settings.alwaysOnTop,
         onPreviewKeyEvent = { event ->
             val ctrl = event.isCtrlPressed || event.isMetaPressed
             when {
                 event.type != KeyEventType.KeyDown || !ctrl -> false
+                event.key == Key.Equals || event.key == Key.NumPadAdd -> {
+                    controller.zoom(1)
+                    true
+                }
+                event.key == Key.Minus || event.key == Key.NumPadSubtract -> {
+                    controller.zoom(-1)
+                    true
+                }
+                event.key == Key.Zero || event.key == Key.NumPad0 -> {
+                    controller.zoom(0)
+                    true
+                }
+                // The rest acts on the files behind an open dialog.
+                uiState.isSettingsOpen || uiState.isConfirmingRename -> false
+                event.key == Key.Comma -> {
+                    controller.setSettingsOpen(true)
+                    true
+                }
                 event.key == Key.O -> {
                     controller.openFolder()
                     true
                 }
                 event.key == Key.Enter -> {
-                    controller.executeRename()
+                    controller.requestRename()
                     true
                 }
                 // Plain Ctrl+Z stays with the text fields.
@@ -82,17 +136,13 @@ fun main() = application {
             }
         },
     ) {
-        val systemDark = isSystemInDarkTheme()
-        val bgColor = when (uiState.themeMode) {
-            ThemeMode.DARK -> Color(0x10, 0x12, 0x18)
-            ThemeMode.LIGHT -> Color(0xF2, 0xF4, 0xFA)
-            ThemeMode.SYSTEM -> if (systemDark) Color(0x10, 0x12, 0x18) else Color(0xF2, 0xF4, 0xFA)
+        val dark = isDarkTheme(uiState.settings)
+        val background = remember(uiState.settings, dark) {
+            Color(colorSchemeFor(uiState.settings, dark).surface.toArgb())
         }
 
         DisposableEffect(window) {
-            window.minimumSize = Dimension(780, 560)
-            window.background = bgColor
-            window.contentPane?.background = bgColor
+            window.minimumSize = Dimension(480, 420)
 
             val dropTarget = DropTarget(
                 window,
@@ -136,9 +186,11 @@ fun main() = application {
             }
         }
 
-        DisposableEffect(bgColor) {
-            window.background = bgColor
-            window.contentPane?.background = bgColor
+        DisposableEffect(background, dark) {
+            // Shows while the window is being resized and before the first frame.
+            window.background = background
+            window.contentPane?.background = background
+            WindowsTitleBar.setDark(window.windowHandle, dark)
             onDispose {}
         }
 

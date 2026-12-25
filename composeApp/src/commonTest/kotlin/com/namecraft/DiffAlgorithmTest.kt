@@ -26,6 +26,14 @@ class DiffAlgorithmTest {
     }
 
     @Test
+    fun appendedNumberIsMarkedAsAWhole() {
+        val added = DiffAlgorithm.diff("IMG_1.JPG", "Trip_1_001.JPG").newSegments.filter { it.type == DiffType.ADDED }
+        assertEquals(listOf("Trip", "_001"), added.map { it.text })
+        val plain = DiffAlgorithm.diff("scan 1", "scan 1_001").newSegments
+        assertEquals(listOf("scan 1", "_001"), plain.map { it.text })
+    }
+
+    @Test
     fun deletionHighlightsOnlyRemovedCharacters() {
         val res = DiffAlgorithm.diff("old_report.pdf", "report.pdf")
         assertEquals("old_", res.oldSegments.first { it.type == DiffType.REMOVED }.text)

@@ -150,6 +150,7 @@ data class TrimCleanRule(
     val illegalReplacement: String = "_",
 ) : RenameRule
 
+@Serializable
 data class SimpleConfig(
     val find: String = "",
     val replace: String = "",

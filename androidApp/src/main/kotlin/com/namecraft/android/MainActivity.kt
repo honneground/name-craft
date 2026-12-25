@@ -3,23 +3,27 @@ package com.namecraft.android
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import com.namecraft.App
 import com.namecraft.platform.AndroidFileSystemBridge
 import com.namecraft.platform.AndroidPlatformContext
 import com.namecraft.platform.AndroidStorage
 import com.namecraft.state.NameCraftController
+import com.namecraft.ui.theme.isDarkTheme
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 
@@ -93,26 +97,17 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            val darkTheme = isSystemInDarkTheme()
-            val dynamicColorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (darkTheme) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
-            } else {
-                null
-            }
-            val dynamicLight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                dynamicLightColorScheme(this)
-            } else {
-                null
-            }
-            val dynamicDark = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                dynamicDarkColorScheme(this)
-            } else {
-                null
-            }
-            LaunchedEffect(Unit) {
-                // Edge-to-edge already configured in onCreate; keep dynamic scheme synced.
-                @Suppress("UNUSED_EXPRESSION")
-                dynamicColorScheme
+            val hasDynamicColors = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val dynamicLight = if (hasDynamicColors) dynamicLightColorScheme(this) else null
+            val dynamicDark = if (hasDynamicColors) dynamicDarkColorScheme(this) else null
+
+            // The system picks icon colors by its own theme; the app may be set to the other one.
+            val state by controller.state.collectAsState()
+            val dark = isDarkTheme(state.settings)
+            LaunchedEffect(dark) {
+                val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                else SystemBarStyle.light(Color.TRANSPARENT, Color.argb(0x80, 0x1B, 0x1B, 0x1B))
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             App(
                 controller = controller,
