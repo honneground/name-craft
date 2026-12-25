@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Installs the package built for this system, starts the program and checks that it keeps running.
+# With an argument, starts that program instead of installing one.
 set -euo pipefail
 out="$PWD/start-check"; mkdir -p "$out"
 binaries=composeApp/build/compose/binaries/main
 
-case "$RUNNER_OS" in
+if [ $# -gt 0 ]; then
+  program=$1
+else case "$RUNNER_OS" in
   Linux)
     sudo apt-get install -y "./$(ls $binaries/deb/*.deb)"
     program=$(dpkg -L name-craft | grep '/bin/' | head -1) ;;
@@ -17,7 +20,7 @@ case "$RUNNER_OS" in
     msi=$(cygpath -w "$(ls $PWD/$binaries/msi/*.msi)")
     MSYS_NO_PATHCONV=1 msiexec.exe /i "$msi" /qn /norestart /l*v "$(cygpath -w "$out/install.log")"
     program="/c/Program Files/Name Craft/Name Craft.exe" ;;
-esac
+esac; fi
 echo "Starting $program"
 test -x "$program"
 
@@ -40,4 +43,6 @@ kill -0 "$pid"
 # Without a graphics card, as on this Linux machine, drawing falls back to software. That is fine.
 if grep -vE "SKIKO|RenderException" "$out/output.txt" | grep -qE "Exception|Error"; then echo "The program reported an error"; exit 1; fi
 kill "$pid"
+# The next check on this machine must not find the window of this one.
+if [ "$RUNNER_OS" = Windows ]; then MSYS_NO_PATHCONV=1 taskkill.exe /F /IM "Name Craft.exe" || true; fi
 echo "Started and kept running"

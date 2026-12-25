@@ -1,17 +1,41 @@
 name: Release
 
+# A version tag builds everything and leaves a draft release, which stays private until it is published by hand.
+# Started by hand, this is a rehearsal: the same files are built and checked, but no release is made.
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        name: Compare the versions of the app and the tag
+        run: |
+          desktop=$(sed -nE 's/.*packageVersion = "(.*)"/\1/p' composeApp/build.gradle.kts)
+          android=$(sed -nE 's/.*versionName = "(.*)"/\1/p' androidApp/build.gradle.kts)
+          echo "Desktop $desktop, Android $android, ref $GITHUB_REF"
+          test -n "$desktop"
+          test "$desktop" = "$android"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$desktop"; fi
+          echo "version=$desktop" >> "$GITHUB_OUTPUT"
+
   windows:
     name: Windows (MSI & Portable)
+    needs: version
     runs-on: windows-latest
+    env:
+      BASE: NameCraft-${{ needs.version.outputs.version }}-windows-x64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -19,34 +43,30 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Ensure WiX Toolset is on PATH
-        shell: pwsh
-        run: |
-          $wix = Get-ChildItem "C:\Program Files (x86)" -Filter "WiX Toolset*" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
-          if ($wix) {
-            $bin = Join-Path $wix.FullName "bin"
-            if (Test-Path $bin) {
-              Write-Host "Adding WiX bin to PATH: $bin"
-              "$bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            }
-          } else {
-            Write-Host "WiX Toolset not found in Program Files (x86); letting jpackage/Compose resolve it."
-          }
-      - name: Build MSI and portable distributable
+      - name: Build MSI and portable program
+        shell: bash
         run: ./gradlew :composeApp:packageMsi :composeApp:createDistributable --no-daemon
-      - name: Archive portable zip
+      - name: Collect the files
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item composeApp/build/compose/binaries/main/msi/*.msi dist/
-          Compress-Archive -Path "composeApp/build/compose/binaries/main/app/Name Craft/*" -DestinationPath "dist/NameCraft-windows-x64-portable.zip"
+          Copy-Item composeApp/build/compose/binaries/main/msi/*.msi "dist/$env:BASE.msi"
+          Compress-Archive -Path "composeApp/build/compose/binaries/main/app/Name Craft" -DestinationPath "dist/$env:BASE-portable.zip"
+          Expand-Archive "dist/$env:BASE-portable.zip" unpacked
+      - name: Start the portable program
+        shell: bash
+        run: .github/scripts/desktop_start.sh "$PWD/unpacked/Name Craft/Name Craft.exe"
+      - name: Install and start the program
+        shell: bash
+        run: .github/scripts/desktop_start.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-artifacts
+          name: release-windows
           path: dist/*
 
   macos:
     name: macOS Apple Silicon (DMG)
+    needs: version
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,63 +77,79 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build DMG
         run: ./gradlew :composeApp:packageDmg --no-daemon
-      - name: Collect DMG
+      - name: Install and start the program
+        run: .github/scripts/desktop_start.sh
+      # Apple Silicon refuses programs without a valid signature, even one that names no developer.
+      - name: Verify the signature
+        run: |
+          codesign -dv "/tmp/Name Craft.app"
+          codesign --verify --deep --strict "/tmp/Name Craft.app"
+      - name: Collect the files
         run: |
           mkdir -p dist
-          cp composeApp/build/compose/binaries/main/dmg/*.dmg dist/
+          cp composeApp/build/compose/binaries/main/dmg/*.dmg "dist/NameCraft-${{ needs.version.outputs.version }}-macos-arm64.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-artifacts
+          name: release-macos
           path: dist/*
 
   linux:
     name: Linux (DEB & AppImage)
+    needs: version
     runs-on: ubuntu-latest
+    env:
+      BASE: NameCraft-${{ needs.version.outputs.version }}-linux-x64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "25"
-      - name: Install DEB packaging dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y fakeroot binutils
+      - name: Install packaging and display tools
+        run: sudo apt-get update && sudo apt-get install -y fakeroot binutils xvfb imagemagick
       - uses: gradle/actions/setup-gradle@v4
       - name: Build DEB and distributable
         run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable --no-daemon
-      - name: Build AppImage and collect Linux artifacts
+      - name: Build AppImage and collect the files
         run: |
           mkdir -p dist NameCraft.AppDir/usr
-          cp composeApp/build/compose/binaries/main/deb/*.deb dist/
-          cp -r "composeApp/build/compose/binaries/main/app/Name Craft/"* NameCraft.AppDir/usr/
+          cp composeApp/build/compose/binaries/main/deb/*.deb "dist/$BASE.deb"
+          cp -r "composeApp/build/compose/binaries/main/app/Name Craft/"* NameCraft.AppDir/usr/ 2>/dev/null ||
+            cp -r composeApp/build/compose/binaries/main/app/name-craft/* NameCraft.AppDir/usr/
+          program=$(basename "$(find NameCraft.AppDir/usr/bin -maxdepth 1 -type f | head -1)")
           cp composeApp/src/wasmJsMain/resources/icon-512.png NameCraft.AppDir/name-craft.png
-          cat > NameCraft.AppDir/AppRun <<'EOF'
+          cat > NameCraft.AppDir/AppRun <<END
           #!/bin/sh
-          HERE="$(dirname "$(readlink -f "$0")")"
-          exec "$HERE/usr/bin/Name Craft" "$@"
-          EOF
+          HERE="\$(dirname "\$(readlink -f "\$0")")"
+          exec "\$HERE/usr/bin/$program" "\$@"
+          END
           chmod +x NameCraft.AppDir/AppRun
-          cat > NameCraft.AppDir/name-craft.desktop <<'EOF'
+          cat > NameCraft.AppDir/name-craft.desktop <<'END'
           [Desktop Entry]
           Type=Application
           Name=Name Craft
-          Comment=Offline-first cross-platform batch file renamer
+          Comment=Rename many files at once
           Exec=AppRun
           Icon=name-craft
           Categories=Utility;FileTools;
           Terminal=false
-          EOF
-          curl -fsSL -o appimagetool-x86_64.AppImage "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
-          chmod +x appimagetool-x86_64.AppImage
-          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run NameCraft.AppDir dist/NameCraft-linux-x64.AppImage
+          END
+          curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" | sha256sum --check
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run NameCraft.AppDir "dist/$BASE.AppImage"
+      - name: Start the AppImage
+        run: APPIMAGE_EXTRACT_AND_RUN=1 .github/scripts/desktop_start.sh "$PWD/dist/$BASE.AppImage"
+      - name: Install and start the program
+        run: .github/scripts/desktop_start.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-artifacts
+          name: release-linux
           path: dist/*
 
   android:
     name: Android APK
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,31 +163,67 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null
           "$SDKMANAGER" "platform-tools" "platforms;android-37.1" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Decode keystore if configured
+      # Every later version must be signed with the same key, or phones refuse the update.
+      - name: Build the signed APK
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android-release.keystore
-          fi
-      - name: Build signed Release APK
-        env:
-          ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android-release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :androidApp:assembleRelease -PenableAndroid=true --no-daemon
-      - name: Collect APK
         run: |
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::The signing key is missing. Set the ANDROID_KEYSTORE_* secrets first."
+            exit 1
+          else
+            echo "::warning::No signing key is set. This rehearsal uses one made up on the spot."
+            export ANDROID_KEYSTORE_PASSWORD=rehearsal ANDROID_KEY_ALIAS=rehearsal
+            keytool -genkeypair -keystore "$ANDROID_KEYSTORE_PATH" -storepass rehearsal -alias rehearsal \
+              -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Rehearsal"
+          fi
+          # Keys made by keytool have the password of their keystore.
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          ./gradlew :androidApp:assembleRelease -PenableAndroid=true --no-daemon
+          rm "$ANDROID_KEYSTORE_PATH"
           mkdir -p dist
-          cp androidApp/build/outputs/apk/release/*.apk dist/NameCraft-android.apk
+          cp androidApp/build/outputs/apk/release/androidApp-release.apk "dist/NameCraft-${{ needs.version.outputs.version }}-android.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs dist/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: android-artifacts
+          name: release-android
           path: dist/*
+
+  android-check:
+    name: Android APK on an emulator
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-android
+          path: apk
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open, rename and undo in a real folder
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          script: python3 .github/scripts/android_flow.py apk/*.apk android-check
 
   web:
     name: Web (Kotlin/Wasm PWA)
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -162,30 +234,47 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build Wasm PWA production bundle
         run: ./gradlew :composeApp:wasmJsBrowserDistribution --no-daemon
-      - name: Archive Web PWA bundle
+      - name: Collect the files
         run: |
           mkdir -p dist
-          touch composeApp/build/dist/wasmJs/productionExecutable/.nojekyll
-          (cd composeApp/build/dist/wasmJs/productionExecutable && zip -r "${{ github.workspace }}/dist/NameCraft-web-pwa.zip" .)
+          cd composeApp/build/dist/wasmJs/productionExecutable
+          zip -qr "$GITHUB_WORKSPACE/dist/NameCraft-${{ needs.version.outputs.version }}-web.zip" .
       - uses: actions/upload-artifact@v4
         with:
-          name: web-artifacts
+          name: release-web
           path: dist/*
 
   publish:
-    name: Publish GitHub Release
-    needs: [windows, macos, linux, android, web]
+    name: ${{ github.ref_type == 'tag' && 'Draft release' || 'Rehearsal (nothing is released)' }}
+    needs: [version, windows, macos, linux, android, android-check, web]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: release-files
           merge-multiple: true
       - name: Generate SHA256SUMS.txt
         run: |
           cd release-files
-          sha256sum * > SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
+          test "$(ls | wc -l)" = 7
+          if ls | grep -q ' '; then echo "GitHub renames files with spaces"; exit 1; fi
+          sha256sum * | tee /tmp/SHA256SUMS.txt
+          mv /tmp/SHA256SUMS.txt .
+      - uses: actions/upload-artifact@v4
         with:
+          name: all-release-files
+          path: release-files
+          retention-days: 14
+      - name: Create the draft release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: Name Craft ${{ needs.version.outputs.version }}
+          body_path: RELEASE_NOTES.md
           files: release-files/*
-          generate_release_notes: true
+          fail_on_unmatched_files: true

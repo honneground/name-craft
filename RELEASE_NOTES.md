@@ -1,0 +1,32 @@
+The first release of Name Craft, which renames many files at once. New names appear in a preview first, nothing is ever overwritten, and Undo brings the old names back.
+
+## Which file?
+
+| System | File |
+|---|---|
+| Windows | `…-windows-x64.msi` to install, or `…-windows-x64-portable.zip` to unpack and start `Name Craft.exe` |
+| Mac with Apple Silicon | `…-macos-arm64.dmg` |
+| Debian, Ubuntu | `…-linux-x64.deb` |
+| Other Linux systems | `…-linux-x64.AppImage`, made executable |
+| Android 7 or later | `…-android.apk` |
+| Your own web server | `…-web.zip` |
+
+Without installing anything, Chrome and Edge on a computer can [run it in the browser](https://honneground.github.io/name-craft/).
+
+## The first start
+
+The Windows and Mac programs are not signed by a registered developer, so both systems warn about them.
+
+- **Windows**: choose *More info*, then *Run anyway*.
+- **Mac**: try to open it once, then choose *Open Anyway* under *System Settings > Privacy & Security*.
+- **Android**: allow your browser or file manager to install apps when asked.
+
+`SHA256SUMS.txt` lets you check that a download is complete and unchanged.
+
+## Known limits
+
+- The browser version renames files, not folders, and Undo works until the page is closed.
+- `{exif_date}`, `{width}` and `{height}` work in the desktop versions only.
+- There is no version for Macs with Intel processors, and none for iPhone and iPad.
+
+[Licenses of the software used](https://github.com/honneground/name-craft/blob/main/THIRD_PARTY.md)
