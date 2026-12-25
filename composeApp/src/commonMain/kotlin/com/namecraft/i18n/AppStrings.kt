@@ -150,8 +150,8 @@ data class AppStrings(
 val EnglishStrings = AppStrings(
     appName = "Name Craft",
     sandboxBadge = "Sandbox",
-    modeSimple = "Switch to simple",
-    modeAdvanced = "Switch to advanced",
+    modeSimple = "Simple",
+    modeAdvanced = "Advanced",
     openFolder = "Open folder",
     addFiles = "Add files",
     resetSample = "Start over",

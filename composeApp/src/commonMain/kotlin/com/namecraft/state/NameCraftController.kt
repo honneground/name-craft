@@ -76,6 +76,9 @@ enum class RuleKind {
     TRIM_CLEAN,
 }
 
+/** What slides in from the right, one at a time. */
+enum class SidePanel { SETTINGS, ACTIVITY }
+
 data class NameCraftUiState(
     val platformInfo: PlatformInfo,
     val rootRef: String? = null,
@@ -109,7 +112,7 @@ data class NameCraftUiState(
     val executionTotal: Int = 0,
     val undoStack: List<UndoBatch> = emptyList(),
     val activityLog: List<ActivityLogEntry> = emptyList(),
-    val isSettingsOpen: Boolean = false,
+    val sidePanel: SidePanel? = null,
     /** True while the user is asked whether to go ahead with the rename. */
     val isConfirmingRename: Boolean = false,
     val statusBanner: String? = null,
@@ -261,7 +264,10 @@ class NameCraftController(
 
     fun resetSettings() = updateSettings { it.reset(defaultSettings) }
 
-    fun setSettingsOpen(open: Boolean) = _state.update { it.copy(isSettingsOpen = open) }
+    fun openPanel(panel: SidePanel?) = _state.update { it.copy(sidePanel = panel) }
+
+    /** For buttons and shortcuts that open a panel and close it again. */
+    fun togglePanel(panel: SidePanel) = _state.update { it.copy(sidePanel = panel.takeIf { _ -> it.sidePanel != panel }) }
 
     /** Moves the interface size by [steps]; 0 returns to 100 %. */
     fun zoom(steps: Int) = updateSettings { current ->

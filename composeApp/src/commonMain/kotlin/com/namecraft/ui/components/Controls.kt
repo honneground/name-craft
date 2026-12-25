@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -56,11 +59,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -72,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.selection
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -100,6 +108,7 @@ fun Panel(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceBright)
+                .animateContentSize()
                 .padding(ui.inset),
             verticalArrangement = Arrangement.spacedBy(ui.gap),
             content = content,
@@ -252,10 +261,7 @@ fun AppSwitch(
     }
 }
 
-/**
- * One choice out of a few short ones, as a connected button group: the parts share small inner
- * corners, and the chosen one rounds itself off from the rest.
- */
+/** One choice out of a few short ones: a pill that slides to the chosen place inside a track. */
 @Composable
 fun <T> Segmented(
     options: List<T>,
@@ -267,35 +273,48 @@ fun <T> Segmented(
 ) {
     val ui = LocalUi.current
     val colors = MaterialTheme.colorScheme
-    val well = wellColor()
-    val full = ui.shapes.buttonRadius(ui.control)
-    val motion = spring<Dp>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium)
-    Row(modifier.height(ui.control).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        options.forEachIndexed { index, option ->
+    val inset = 3.dp
+    val shape = ui.shapes.button(ui.control)
+    val thumbShape = ui.shapes.button(ui.control - inset * 2)
+    val index = options.indexOf(selected)
+    val position by animateFloatAsState(index.toFloat(), spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+    val thumb = colors.selection
+    Row(
+        modifier = modifier
+            .height(ui.control)
+            // All parts get the width of the longest, so the pill keeps its size while it moves.
+            .then(if (fill) Modifier else Modifier.width(IntrinsicSize.Max))
+            .clip(shape)
+            .background(wellColor())
+            .border(1.dp, colors.outline.copy(alpha = 0.55f), shape)
+            .drawBehind {
+                if (index < 0) return@drawBehind
+                val margin = inset.toPx()
+                val part = (size.width - margin * 2) / options.size
+                val area = Size(part, size.height - margin * 2)
+                translate(margin + part * position.coerceIn(0f, options.lastIndex.toFloat()), margin) {
+                    drawOutline(thumbShape.createOutline(area, layoutDirection, this), thumb)
+                }
+            }
+            .padding(inset)
+            .selectableGroup(),
+    ) {
+        for (option in options) {
             val isSelected = option == selected
-            val background by animateColorAsState(if (isSelected) colors.primary else well)
-            val start by animateDpAsState(if (isSelected || index == 0) full else ui.shapes.joint, motion)
-            val end by animateDpAsState(if (isSelected || index == options.lastIndex) full else ui.shapes.joint, motion)
+            val color by animateColorAsState(if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant)
             Box(
-                modifier = (if (fill) Modifier.weight(1f) else Modifier)
+                modifier = Modifier
+                    .weight(1f)
                     .fillMaxHeight()
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = start.coerceAtLeast(0.dp),
-                            bottomStart = start.coerceAtLeast(0.dp),
-                            topEnd = end.coerceAtLeast(0.dp),
-                            bottomEnd = end.coerceAtLeast(0.dp),
-                        ),
-                    )
-                    .background(background)
+                    .clip(thumbShape)
                     .selectable(isSelected, role = Role.RadioButton) { onSelect(option) }
-                    .padding(horizontal = if (fill) 4.dp else 14.dp),
+                    .padding(horizontal = if (fill) 4.dp else 13.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = labelOf(option),
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                    color = color,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -311,7 +330,7 @@ fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val height = ui.control - 4.dp
     val interactions = remember { MutableInteractionSource() }
-    val background by animateColorAsState(if (selected) colors.primary else wellColor())
+    val background by animateColorAsState(if (selected) colors.selection else wellColor())
     Box(
         modifier = Modifier
             .height(height)
@@ -324,7 +343,7 @@ fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.onPrimary else colors.onSurface,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
         )
     }
 }
@@ -392,7 +411,7 @@ fun AppTextField(
     )
     val textStyle = MaterialTheme.typography.bodyMedium.copy(
         color = colors.onSurface,
-        fontFamily = fontFamily ?: if (isName) ui.nameFont else null,
+        fontFamily = fontFamily ?: if (isName) ui.nameFont else MaterialTheme.typography.bodyLarge.fontFamily,
     )
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -513,6 +532,7 @@ fun FieldLabel(text: String, modifier: Modifier = Modifier) = Text(
 fun Section(
     title: String,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -520,7 +540,14 @@ fun Section(
         Row(
             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 26.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (icon != null) {
+                val colors = MaterialTheme.colorScheme
+                Box(Modifier.size(28.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(17.dp), tint = colors.onPrimaryContainer)
+                }
+            }
             Text(
                 text = title,
                 modifier = Modifier.weight(1f),

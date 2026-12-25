@@ -5,6 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.namecraft.model.AppSettings
 import com.namecraft.model.ChangePalette
 import com.namecraft.model.DarkStyle
@@ -146,6 +147,17 @@ private fun darkScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> C
         outline = step(if (high) 0.42 else 0.32),
         outlineVariant = step(if (high) 0.28 else 0.11),
     )
+}
+
+/** The chosen part of a group. Stronger than a container, calmer than the main action. */
+val ColorScheme.selection: Color get() = lerp(primaryContainer, primary, 0.16f)
+
+/** Background and icon color for a kind of file; gray without a [hue]. */
+fun kindColors(hue: Double?, dark: Boolean): Pair<Color, Color> {
+    val c = if (hue == null) 0.0 else 1.0
+    val h = hue ?: 0.0
+    return if (dark) Oklch(0.35, 0.05 * c, h).toColor() to Oklch(0.84, 0.09 * c, h).toColor()
+    else Oklch(0.94, 0.035 * c, h).toColor() to Oklch(0.50, 0.12 * c, h).toColor()
 }
 
 fun diffColorsFor(settings: AppSettings, dark: Boolean): DiffColors {

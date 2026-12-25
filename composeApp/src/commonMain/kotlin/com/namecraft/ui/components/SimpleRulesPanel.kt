@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FindReplace
+import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.TextFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,12 +39,12 @@ fun SimpleRulesPanel(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(ui.gap),
     ) {
-        Section(s.simpleFindReplace) {
+        Section(s.simpleFindReplace, icon = Icons.Rounded.FindReplace) {
             NameField(s.simpleFindLabel, config.find) { v -> onUpdate { it.copy(find = v) } }
             NameField(s.simpleReplaceLabel, config.replace) { v -> onUpdate { it.copy(replace = v) } }
             CheckOption(s.matchCase, config.caseSensitive, { v -> onUpdate { it.copy(caseSensitive = v) } })
         }
-        Section(s.simplePrefixSuffix) {
+        Section(s.simplePrefixSuffix, icon = Icons.Rounded.TextFields) {
             Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
                 NameField(s.prefixLabel, config.prefix, Modifier.weight(1f)) { v -> onUpdate { it.copy(prefix = v) } }
                 NameField(s.suffixLabel, config.suffix, Modifier.weight(1f)) { v -> onUpdate { it.copy(suffix = v) } }
@@ -48,6 +52,7 @@ fun SimpleRulesPanel(
         }
         Section(
             title = s.simpleNumbering,
+            icon = Icons.Rounded.FormatListNumbered,
             trailing = {
                 AppSwitch(config.numberingEnabled, { v -> onUpdate { it.copy(numberingEnabled = v) } }, s.simpleNumbering)
             },
@@ -81,7 +86,7 @@ fun SimpleRulesPanel(
                 )
             }
         }
-        Section(s.simpleCaseClean) {
+        Section(s.simpleCaseClean, icon = Icons.Rounded.TextFormat) {
             Segmented(
                 options = listOf<CaseMode?>(null, CaseMode.LOWER, CaseMode.UPPER, CaseMode.TITLE),
                 selected = config.caseMode,

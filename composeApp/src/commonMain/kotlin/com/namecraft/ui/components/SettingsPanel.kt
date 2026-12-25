@@ -14,8 +14,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,17 +56,12 @@ enum class SettingsPage(val title: String) {
     GENERAL(SettingsStrings.GENERAL),
 }
 
-/**
- * Sits where the rules are, so the real file list stays in view and shows every change at once.
- * There is nothing to confirm or to lose.
- */
+/** Every change applies at once and shows on the page beside it. There is nothing to confirm or to lose. */
 @Composable
 fun SettingsPanel(
     settings: AppSettings,
     platform: PlatformInfo,
     systemColors: SystemColors?,
-    /** Shows a few sample rows when the file list is not visible or empty. */
-    showExample: Boolean,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     onReset: () -> Unit,
     onClose: () -> Unit,
@@ -80,13 +73,7 @@ fun SettingsPanel(
     var confirmingReset by remember { mutableStateOf(false) }
 
     Column(modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = ui.inset, end = ui.edge),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(LocalAppStrings.current.settings, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            IconAction(Icons.Rounded.Close, LocalAppStrings.current.close, onClose)
-        }
+        SheetHeader(LocalAppStrings.current.settings, onClose)
         Segmented(
             options = SettingsPage.entries,
             selected = page,
@@ -104,7 +91,7 @@ fun SettingsPanel(
         ) {
             when (page) {
                 SettingsPage.APPEARANCE -> AppearancePage(settings, systemColors, onChange)
-                SettingsPage.FILE_LIST -> FileListPage(settings, platform, showExample, onChange)
+                SettingsPage.FILE_LIST -> FileListPage(settings, platform, onChange)
                 SettingsPage.RENAMING -> RenamingPage(settings, onChange)
                 SettingsPage.GENERAL -> GeneralPage(settings, platform, onChange) { confirmingReset = true }
             }
@@ -128,10 +115,9 @@ fun SettingsPanel(
 private fun FileListPage(
     settings: AppSettings,
     platform: PlatformInfo,
-    showExample: Boolean,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    if (showExample) ListExample(settings)
+    ListExample(settings)
     SettingsGroup(SettingsStrings.CHANGES) {
         ChoiceSetting(SettingsStrings.HIGHLIGHT, null, ChangeHighlight.entries, settings.changeHighlight, {
             when (it) {

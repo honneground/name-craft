@@ -57,16 +57,18 @@ import com.namecraft.platform.createPlatformFileSystem
 import com.namecraft.platform.createPlatformStorage
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
-import com.namecraft.ui.components.ActivityLogDialog
+import com.namecraft.state.SidePanel
+import com.namecraft.ui.components.ActivityPanel
 import com.namecraft.ui.components.AdvancedRulesPanel
 import com.namecraft.ui.components.AppButton
 import com.namecraft.ui.components.BrandMark
-import com.namecraft.ui.components.ButtonKind
 import com.namecraft.ui.components.ConfirmDialog
 import com.namecraft.ui.components.IconAction
 import com.namecraft.ui.components.PreviewPane
+import com.namecraft.ui.components.Segmented
 import com.namecraft.ui.components.SettingsPage
 import com.namecraft.ui.components.SettingsPanel
+import com.namecraft.ui.components.SideSheet
 import com.namecraft.ui.components.SimpleRulesPanel
 import com.namecraft.ui.components.SystemColors
 import com.namecraft.ui.theme.LocalUi
@@ -95,7 +97,6 @@ fun App(
     val state by controller.state.collectAsState()
     val strings = EnglishStrings
     val snackbar = remember { SnackbarHostState() }
-    var showActivityLog by remember { mutableStateOf(false) }
     var compactTab by remember { mutableStateOf(0) }
 
     val systemColors = remember(dynamicLightColorScheme, dynamicDarkColorScheme) {
@@ -122,35 +123,38 @@ fun App(
                 Modifier.fillMaxSize().background(colors.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
                 val isWide = maxWidth >= 760.dp
-                val settingsPanel: @Composable (Modifier) -> Unit = { modifier ->
-                    SettingsPanel(
-                        settings = state.settings,
-                        platform = state.platformInfo,
-                        systemColors = systemColors,
-                        showExample = !isWide || state.visiblePreviewItems.isEmpty(),
-                        onChange = controller::updateSettings,
-                        onReset = controller::resetSettings,
-                        onClose = { controller.setSettingsOpen(false) },
-                        modifier = modifier,
-                        initialPage = initialSettingsPage,
-                    )
-                }
                 Column(Modifier.fillMaxSize()) {
-                    TopBar(state, controller, isWide, onOpenLog = { showActivityLog = true })
+                    TopBar(state, controller, isWide)
                     if (isWide) {
                         Row(Modifier.weight(1f)) {
-                            if (state.isSettingsOpen) settingsPanel(Modifier.width(400.dp).fillMaxHeight())
-                            else RulesPane(state, controller, Modifier.width(348.dp).fillMaxHeight())
+                            RulesPane(state, controller, Modifier.width(348.dp).fillMaxHeight())
                             PreviewPane(state, controller, Modifier.weight(1f).fillMaxHeight().padding(end = LocalUi.current.edge))
                         }
-                    } else if (state.isSettingsOpen) {
-                        settingsPanel(Modifier.weight(1f).fillMaxWidth())
                     } else {
                         Box(Modifier.weight(1f)) {
                             if (compactTab == 0) RulesPane(state, controller, Modifier.fillMaxSize())
                             else PreviewPane(state, controller, Modifier.fillMaxSize().padding(horizontal = LocalUi.current.edge))
                         }
                         CompactTabs(state, compactTab) { compactTab = it }
+                    }
+                }
+                SideSheet(state.sidePanel, floating = isWide, onClose = { controller.openPanel(null) }) { panel ->
+                    when (panel) {
+                        SidePanel.SETTINGS -> SettingsPanel(
+                            settings = state.settings,
+                            platform = state.platformInfo,
+                            systemColors = systemColors,
+                            onChange = controller::updateSettings,
+                            onReset = controller::resetSettings,
+                            onClose = { controller.openPanel(null) },
+                            initialPage = initialSettingsPage,
+                        )
+                        SidePanel.ACTIVITY -> ActivityPanel(
+                            entries = state.activityLog,
+                            onCopy = { controller.copyText(controller.formatActivityLogText()) },
+                            onClear = controller::clearActivityLog,
+                            onClose = { controller.openPanel(null) },
+                        )
                     }
                 }
                 SnackbarHost(
@@ -162,14 +166,6 @@ fun App(
 
             if (isDropTargetActive) DropOverlay()
 
-            if (showActivityLog) {
-                ActivityLogDialog(
-                    entries = state.activityLog,
-                    onCopyLog = { controller.copyText(controller.formatActivityLogText()) },
-                    onClearLog = controller::clearActivityLog,
-                    onDismiss = { showActivityLog = false },
-                )
-            }
             if (state.isConfirmingRename) {
                 ConfirmDialog(
                     title = strings.confirmRenameTitle(state.summary.changedCount),
@@ -184,7 +180,7 @@ fun App(
 }
 
 @Composable
-private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isWide: Boolean, onOpenLog: () -> Unit) {
+private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isWide: Boolean) {
     val s = LocalAppStrings.current
     val ui = LocalUi.current
     val colors = MaterialTheme.colorScheme
@@ -222,8 +218,14 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
                 }
             }
         }
-        IconAction(Icons.Rounded.History, s.activityLog, onOpenLog)
-        IconAction(Icons.Rounded.Settings, s.settings, { controller.setSettingsOpen(!state.isSettingsOpen) }, active = state.isSettingsOpen)
+        IconAction(
+            Icons.Rounded.History, s.activityLog, { controller.togglePanel(SidePanel.ACTIVITY) },
+            active = state.sidePanel == SidePanel.ACTIVITY,
+        )
+        IconAction(
+            Icons.Rounded.Settings, s.settings, { controller.togglePanel(SidePanel.SETTINGS) },
+            active = state.sidePanel == SidePanel.SETTINGS,
+        )
     }
 }
 
@@ -237,12 +239,12 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(s.tabRules, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            // Most people pick one mode and stay with it, so changing it does not need to stand out.
-            val other = if (state.editorMode == EditorMode.SIMPLE) EditorMode.ADVANCED else EditorMode.SIMPLE
-            AppButton(
-                text = if (other == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced,
-                onClick = { controller.setEditorMode(other) },
-                kind = ButtonKind.PLAIN,
+            Segmented(
+                options = listOf(EditorMode.SIMPLE, EditorMode.ADVANCED),
+                selected = state.editorMode,
+                onSelect = controller::setEditorMode,
+                labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
+                fill = false,
             )
         }
         val content = Modifier.weight(1f).fillMaxWidth()

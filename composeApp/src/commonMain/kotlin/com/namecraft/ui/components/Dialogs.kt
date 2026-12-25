@@ -2,11 +2,6 @@ package com.namecraft.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,15 +11,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.namecraft.engine.DateFormatter
 import com.namecraft.i18n.LocalAppStrings
-import com.namecraft.model.ActivityLogEntry
-import com.namecraft.model.LogLevel
 
 /** Dialogs open in a layer of their own, which would drop the interface size chosen in the settings. */
 @Composable
@@ -64,74 +54,6 @@ fun ConfirmDialog(
         text = { Text(body) },
         dismissButton = { AppButton(LocalAppStrings.current.cancel, onDismiss) },
         confirmButton = { AppButton(confirmLabel, onConfirm, kind = ButtonKind.PRIMARY) },
-    )
-}
-
-@Composable
-fun ActivityLogDialog(
-    entries: List<ActivityLogEntry>,
-    onCopyLog: () -> Unit,
-    onClearLog: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val s = LocalAppStrings.current
-    AppDialog(
-        onDismissRequest = onDismiss,
-        title = s.activityLog,
-        text = {
-            if (entries.isEmpty()) {
-                Text(s.activityLogEmpty, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(entries, key = { it.id }) { entry ->
-                        val levelColor = when (entry.level) {
-                            LogLevel.SUCCESS -> MaterialTheme.colorScheme.primary
-                            LogLevel.WARNING -> MaterialTheme.colorScheme.tertiary
-                            LogLevel.ERROR -> MaterialTheme.colorScheme.error
-                            LogLevel.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = entry.level.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = levelColor,
-                                )
-                                Text(
-                                    text = "${DateFormatter.localIsoDate(entry.timestampMillis)} ${DateFormatter.localTimeOfDay(entry.timestampMillis)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Text(
-                                text = "${entry.sourceName} → ${entry.targetName}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            )
-                            Text(
-                                text = entry.message,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (entries.isNotEmpty()) {
-                    AppButton(s.clearRules, onClearLog, kind = ButtonKind.PLAIN)
-                    AppButton(s.copyLog, onCopyLog, kind = ButtonKind.PLAIN)
-                }
-            }
-        },
-        confirmButton = {
-            AppButton(s.close, onDismiss, kind = ButtonKind.PRIMARY)
-        },
     )
 }
 

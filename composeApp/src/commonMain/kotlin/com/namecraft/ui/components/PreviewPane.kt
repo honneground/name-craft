@@ -2,6 +2,9 @@ package com.namecraft.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,12 +28,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -54,6 +55,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -84,10 +87,12 @@ import com.namecraft.state.NameCraftUiState
 import com.namecraft.ui.theme.DiffColors
 import com.namecraft.ui.theme.LocalDiffColors
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.kindColors
 
 private val SizeColumn = 76.dp
 private val DateColumn = 122.dp
 private val ColumnGap = 16.dp
+private val IconGap = 11.dp
 
 /** Rows are set apart by the window showing through, not by lines. */
 internal val RowGap = 2.dp
@@ -245,7 +250,7 @@ private fun ColumnHeader(settings: AppSettings, columns: VisibleColumns, onSort:
         horizontalArrangement = Arrangement.spacedBy(ColumnGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        title(s.currentNameHeader, SortKey.NAME, Modifier.weight(1f).padding(start = if (settings.showIcons) 25.dp else 0.dp))
+        title(s.currentNameHeader, SortKey.NAME, Modifier.weight(1f).padding(start = if (settings.showIcons) ui.tile + IconGap else 0.dp))
         title(s.newNameHeader, null, Modifier.weight(1f))
         if (columns.size) title(s.sizeHeader, SortKey.SIZE, Modifier.width(SizeColumn), end = true)
         if (columns.modified) title(s.modifiedHeader, SortKey.MODIFIED, Modifier.width(DateColumn))
@@ -288,9 +293,12 @@ internal fun PreviewRow(
     val joint = if (settings.showGridLines) ui.shapes.inner else RoundedCornerShape(0.dp)
     val shape = if (isLast) joint.copy(bottomStart = ui.shapes.panel.bottomStart, bottomEnd = ui.shapes.panel.bottomEnd) else joint
     val colors = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
     val background = when {
         entry.hasBlockingIssue -> colors.errorContainer.copy(alpha = 0.55f).compositeOver(colors.surfaceBright)
         settings.stripedRows && isOdd -> colors.surfaceContainerLow
+        hovered -> lerp(colors.surfaceBright, colors.primaryContainer, 0.45f)
         else -> colors.surfaceBright
     }
     Column(
@@ -298,6 +306,7 @@ internal fun PreviewRow(
             .fillMaxWidth()
             .clip(shape)
             .background(background)
+            .hoverable(interactions)
             .padding(horizontal = ui.inset, vertical = ui.rowPadding),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -307,7 +316,7 @@ internal fun PreviewRow(
         ) {
             Row(
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(IconGap),
                 verticalAlignment = if (isWide) Alignment.CenterVertically else Alignment.Top,
             ) {
                 if (settings.showIcons) ItemIcon(entry.item)
@@ -340,7 +349,7 @@ internal fun PreviewRow(
             val blocking = issue.severity == IssueSeverity.BLOCKING
             val color = if (blocking) colors.error else LocalDiffColors.current.warningFg
             Row(
-                modifier = Modifier.padding(start = if (settings.showIcons) 25.dp else 0.dp),
+                modifier = Modifier.padding(start = if (settings.showIcons) ui.tile + IconGap else 0.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -352,12 +361,18 @@ internal fun PreviewRow(
 }
 
 @Composable
-private fun ItemIcon(item: FileItem) = Icon(
-    imageVector = if (item.isDirectory) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
-    contentDescription = null,
-    modifier = Modifier.padding(top = 1.dp).size(16.dp),
-    tint = if (item.isDirectory) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
-)
+private fun ItemIcon(item: FileItem) {
+    val ui = LocalUi.current
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val kind = remember(item.name, item.isDirectory) { FileKind.of(item) }
+    val (background, foreground) = remember(kind, dark) { kindColors(kind.hue, dark) }
+    Box(
+        modifier = Modifier.size(ui.tile).background(background, ui.shapes.tile(ui.tile)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(kind.icon, null, Modifier.size(ui.tile * 0.62f), tint = foreground)
+    }
+}
 
 @Composable
 private fun Detail(text: String, width: Dp, align: TextAlign) = Text(

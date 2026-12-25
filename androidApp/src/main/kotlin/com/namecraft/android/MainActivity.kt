@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
                 else SystemBarStyle.light(Color.TRANSPARENT, Color.argb(0x80, 0x1B, 0x1B, 0x1B))
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
-            BackHandler(enabled = state.isSettingsOpen) { controller.setSettingsOpen(false) }
+            BackHandler(enabled = state.sidePanel != null) { controller.openPanel(null) }
             App(
                 controller = controller,
                 dynamicLightColorScheme = dynamicLight,

@@ -25,12 +25,19 @@ import com.namecraft.model.AppSettings
 import com.namecraft.model.CornerStyle
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.UiDensity
+import namecraft.composeapp.generated.resources.Res
+import namecraft.composeapp.generated.resources.roboto_medium
+import namecraft.composeapp.generated.resources.roboto_regular
+import namecraft.composeapp.generated.resources.roboto_semibold
+import org.jetbrains.compose.resources.Font
 
 /** Sizes and shapes that follow the density and corner settings. Components use these, not their own numbers. */
 @Immutable
 data class UiMetrics(
     val control: Dp,
     val rowPadding: Dp,
+    /** The colored icon in front of a file name. */
+    val tile: Dp,
     val gap: Dp,
     val section: Dp,
     /** Between the window and its containers. */
@@ -59,30 +66,45 @@ class UiShapes(private val button: Dp, field: Dp, val joint: Dp, card: Dp, panel
     fun buttonRadius(height: Dp): Dp = minOf(button, height / 2)
 
     fun button(height: Dp) = RoundedCornerShape(buttonRadius(height))
+
+    /** A small square with a picture in it. */
+    fun tile(size: Dp) = RoundedCornerShape(minOf(button, size * 0.34f))
 }
 
-private fun metricsFor(settings: AppSettings): UiMetrics {
+private fun metricsFor(settings: AppSettings, textFont: FontFamily = FontFamily.Default): UiMetrics {
     val shapes = when (settings.corners) {
         CornerStyle.SQUARE -> UiShapes(button = 5.dp, field = 5.dp, joint = 2.dp, card = 6.dp, panel = 6.dp, menu = 5.dp, dialog = 8.dp)
         CornerStyle.ROUNDED -> UiShapes(button = 100.dp, field = 13.dp, joint = 5.dp, card = 20.dp, panel = 22.dp, menu = 14.dp, dialog = 28.dp)
         CornerStyle.ROUND -> UiShapes(button = 100.dp, field = 22.dp, joint = 8.dp, card = 28.dp, panel = 32.dp, menu = 20.dp, dialog = 36.dp)
     }
-    val font = if (settings.monospacedNames) FontFamily.Monospace else FontFamily.Default
+    val font = if (settings.monospacedNames) FontFamily.Monospace else textFont
     return when (settings.density) {
-        UiDensity.COMPACT -> UiMetrics(30.dp, 3.dp, 6.dp, 10.dp, 8.dp, 12.dp, shapes, font)
-        UiDensity.COMFORTABLE -> UiMetrics(36.dp, 7.dp, 8.dp, 14.dp, 12.dp, 16.dp, shapes, font)
-        UiDensity.SPACIOUS -> UiMetrics(44.dp, 12.dp, 10.dp, 18.dp, 16.dp, 20.dp, shapes, font)
+        UiDensity.COMPACT -> UiMetrics(30.dp, 3.dp, 20.dp, 6.dp, 10.dp, 8.dp, 12.dp, shapes, font)
+        UiDensity.COMFORTABLE -> UiMetrics(36.dp, 5.dp, 26.dp, 8.dp, 14.dp, 12.dp, 16.dp, shapes, font)
+        UiDensity.SPACIOUS -> UiMetrics(44.dp, 9.dp, 32.dp, 10.dp, 18.dp, 16.dp, 20.dp, shapes, font)
     }
 }
 
 val LocalUi = staticCompositionLocalOf { metricsFor(AppSettings()) }
 val LocalDiffColors = staticCompositionLocalOf { diffColorsFor(AppSettings(), dark = false) }
 
+/**
+ * Shipped with the app, so that all platforms look alike and every weight really exists: Segoe UI
+ * has no medium, and browsers offer no system fonts to draw with. Other scripts fall back to the system.
+ */
+@Composable
+private fun appFont(): FontFamily {
+    val regular = Font(Res.font.roboto_regular, FontWeight.Normal)
+    val medium = Font(Res.font.roboto_medium, FontWeight.Medium)
+    val semiBold = Font(Res.font.roboto_semibold, FontWeight.SemiBold)
+    return remember(regular, medium, semiBold) { FontFamily(regular, medium, semiBold) }
+}
+
 /** Few sizes and no extra letter spacing: this is a dense tool, not a poster. */
-private val AppTypography: Typography = run {
+private fun typographyWith(font: FontFamily): Typography {
     fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
-        TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
-    Typography(
+        TextStyle(fontFamily = font, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
+    return Typography(
         headlineSmall = style(24, 30, FontWeight.SemiBold),
         titleLarge = style(20, 26, FontWeight.SemiBold),
         titleMedium = style(15, 20, FontWeight.SemiBold),
@@ -112,12 +134,14 @@ fun NameCraftTheme(
     content: @Composable () -> Unit,
 ) {
     val dark = isDarkTheme(settings)
+    val font = appFont()
     val dynamic = (if (dark) dynamicDarkColorScheme else dynamicLightColorScheme).takeIf { settings.useSystemColors }
     val colors = dynamic ?: remember(
         dark, settings.accent, settings.darkStyle, settings.surfaceTint, settings.highContrast,
     ) { colorSchemeFor(settings, dark) }
     val diffColors = remember(dark, settings.accent, settings.changePalette) { diffColorsFor(settings, dark) }
-    val metrics = remember(settings.density, settings.corners, settings.monospacedNames) { metricsFor(settings) }
+    val metrics = remember(settings.density, settings.corners, settings.monospacedNames, font) { metricsFor(settings, font) }
+    val typography = remember(font) { typographyWith(font) }
 
     // Scales text, controls and spacing together, so nothing gets clipped at larger sizes.
     val base = LocalDensity.current
@@ -132,7 +156,7 @@ fun NameCraftTheme(
     ) {
         MaterialTheme(
             colorScheme = colors,
-            typography = AppTypography,
+            typography = typography,
             shapes = Shapes(
                 extraSmall = metrics.shapes.menuShape,
                 small = metrics.shapes.menuShape,

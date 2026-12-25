@@ -28,6 +28,7 @@ import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
 import com.namecraft.platform.WindowsTitleBar
 import com.namecraft.state.NameCraftController
+import com.namecraft.state.SidePanel
 import com.namecraft.ui.theme.colorSchemeFor
 import com.namecraft.ui.theme.isDarkTheme
 import java.awt.Color
@@ -101,8 +102,8 @@ fun main() = application {
             val ctrl = event.isCtrlPressed || event.isMetaPressed
             when {
                 event.type != KeyEventType.KeyDown -> false
-                event.key == Key.Escape && uiState.isSettingsOpen && !uiState.isConfirmingRename -> {
-                    controller.setSettingsOpen(false)
+                event.key == Key.Escape && uiState.sidePanel != null && !uiState.isConfirmingRename -> {
+                    controller.openPanel(null)
                     true
                 }
                 !ctrl -> false
@@ -121,7 +122,7 @@ fun main() = application {
                 // The rest acts on the files behind an open dialog.
                 uiState.isConfirmingRename -> false
                 event.key == Key.Comma -> {
-                    controller.setSettingsOpen(!uiState.isSettingsOpen)
+                    controller.togglePanel(SidePanel.SETTINGS)
                     true
                 }
                 event.key == Key.O -> {

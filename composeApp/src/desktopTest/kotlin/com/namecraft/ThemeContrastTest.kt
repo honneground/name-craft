@@ -7,6 +7,7 @@ import com.namecraft.model.SurfaceTint
 import com.namecraft.ui.theme.colorSchemeFor
 import com.namecraft.ui.theme.contrast
 import com.namecraft.ui.theme.diffColorsFor
+import com.namecraft.ui.theme.selection
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -29,6 +30,7 @@ class ThemeContrastTest {
                         c.onPrimary to c.primary,
                         c.onError to c.error,
                         c.onPrimaryContainer to c.primaryContainer,
+                        c.onPrimaryContainer to c.selection,
                         c.onSecondaryContainer to c.secondaryContainer,
                         c.inverseOnSurface to c.inverseSurface,
                         c.inversePrimary to c.inverseSurface,

@@ -19,7 +19,14 @@ import com.namecraft.platform.DesktopStorage
 import com.namecraft.platform.PickedSource
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.RuleKind
+import com.namecraft.state.SidePanel
 import com.namecraft.ui.components.SettingsPage
+import java.io.File
+import java.nio.file.Files
+import javax.imageio.ImageIO
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,12 +37,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.EncodedImageFormat
-import java.io.File
-import java.nio.file.Files
-import javax.imageio.ImageIO
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertTrue
 
 /**
  * Renders every main screen offscreen, so a crash in composition fails the build. The images land
@@ -139,7 +140,7 @@ class UiSmokeTest {
         c.loadSample()
         c.updateSimpleConfig { it.copy(find = "IMG_", replace = "Trip_") }
         c.settle()
-        c.setSettingsOpen(true)
+        c.openPanel(SidePanel.SETTINGS)
         for (page in SettingsPage.entries) {
             for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
                 c.setThemeMode(theme)
@@ -150,14 +151,17 @@ class UiSmokeTest {
         render("settings-narrow", c, 400, 860)
         // Opens the fine-tuning options and the custom color, then picks another palette.
         c.setThemeMode(ThemeMode.LIGHT)
-        render("settings-custom", c, height = 1000, clicks = listOf(Offset(330f, 610f), Offset(200f, 752f)))
-        render("settings-lagoon", c, clicks = listOf(Offset(200f, 385f)))
+        render("settings-custom", c, height = 1000, clicks = listOf(Offset(962f, 672f), Offset(1097f, 577f)))
+        val before = c.state.value.settings.accent
+        render("settings-lagoon", c, clicks = listOf(Offset(962f, 353f)))
+        assertTrue(c.state.value.settings.accent != before, "picking a palette does nothing")
+        assertTrue(c.state.value.sidePanel == SidePanel.SETTINGS, "a click inside the sheet closed it")
         // Text that forgets its color turns black, which nobody can read on a dark background.
         val dark = ImageIO.read(File(output, "settings-appearance-dark.png"))
-        val title = (24..110).flatMap { x -> (90..125).map { y -> dark.getRGB(x, y) and 0xFF } }
+        val title = (1170..1280).flatMap { x -> (44..76).map { y -> dark.getRGB(x, y) and 0xFF } }
         assertTrue(title.max() > 180, "the settings title is not visible in the dark theme")
 
-        c.setSettingsOpen(false)
+        c.openPanel(null)
         c.updateSettings {
             it.copy(
                 themeMode = ThemeMode.DARK, darkStyle = DarkStyle.BLACK, accent = 0x0F766E, corners = CornerStyle.ROUND,
@@ -178,6 +182,22 @@ class UiSmokeTest {
     }
 
     @Test
+    fun panelsOpenFromTheTopBarAndCloseBesideThem() = runBlocking {
+        val c = controller("panels")
+        c.loadSample()
+        c.settle()
+        val history = Offset(1106f, 26f)
+        val gear = Offset(1150f, 26f)
+        val besideTheSheet = Offset(300f, 740f)
+        render("activity-empty", c, clicks = listOf(history))
+        assertTrue(c.state.value.sidePanel == SidePanel.ACTIVITY, "the activity button does nothing")
+        render("panel-closed", c, clicks = listOf(besideTheSheet))
+        assertTrue(c.state.value.sidePanel == null, "a click beside the sheet does not close it")
+        render("panel-settings", c, clicks = listOf(gear))
+        assertTrue(c.state.value.sidePanel == SidePanel.SETTINGS, "the settings button does nothing")
+    }
+
+    @Test
     fun clickingRenameRenamesFilesOnDisk() = runBlocking {
         val files = File(root, "files").apply { mkdirs() }
         listOf("a.txt", "b.txt").forEach { File(files, it).writeText(it) }
@@ -191,5 +211,12 @@ class UiSmokeTest {
         c.settle()
         assertTrue(File(files, "new_a.txt").exists() && File(files, "new_b.txt").exists())
         render("wide-light-applied", c)
+        c.undoLastBatch()
+        c.settle()
+        c.openPanel(SidePanel.ACTIVITY)
+        render("activity-light", c)
+        c.setThemeMode(ThemeMode.DARK)
+        render("activity-dark", c)
+        render("activity-narrow", c, 400, 820)
     }
 }
