@@ -1,6 +1,7 @@
 package com.namecraft.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -36,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,11 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +86,14 @@ fun PreviewPane(
     executionTotal: Int,
     canExecute: Boolean,
     undoCount: Int,
+    rulesApplied: Boolean,
+    issuesOnly: Boolean,
+    supportsDrop: Boolean,
+    supportsFilePicking: Boolean,
+    onOpenFolder: () -> Unit,
+    onAddFiles: () -> Unit,
+    onToggleIssuesOnly: (Boolean) -> Unit,
+    onReapplyRules: () -> Unit,
     onFilterChange: (String) -> Unit,
     onTargetChange: (RenameTarget) -> Unit,
     onToggleSubfolders: (Boolean) -> Unit,
@@ -266,6 +281,7 @@ fun PreviewPane(
                             text = s.summaryConflicts(summary.blockingCount),
                             bg = MaterialTheme.colorScheme.errorContainer,
                             fg = MaterialTheme.colorScheme.onErrorContainer,
+                            onClick = { onToggleIssuesOnly(!issuesOnly) },
                         )
                     }
                     if (summary.warningCount > 0) {
@@ -273,10 +289,12 @@ fun PreviewPane(
                             text = s.summaryWarnings(summary.warningCount),
                             bg = diffColors.warningBg,
                             fg = diffColors.warningFg,
+                            onClick = { onToggleIssuesOnly(!issuesOnly) },
                         )
                     }
                 }
             }
+            if (hasSourceLoaded) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -319,6 +337,7 @@ fun PreviewPane(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            }
 
             // High-Density Flat Diff List
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -327,16 +346,39 @@ fun PreviewPane(
                         EmptyPreviewState(
                             title = s.previewEmptyTitle,
                             subtitle = s.previewEmptySubtitle,
-                        )
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = 8.dp),
+                            ) {
+                                Button(onClick = onOpenFolder) {
+                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(s.openFolder)
+                                }
+                                if (supportsFilePicking) {
+                                    OutlinedButton(onClick = onAddFiles) { Text(s.addFiles) }
+                                }
+                            }
+                            if (supportsDrop) {
+                                Text(
+                                    text = s.emptyDropHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                     items.isEmpty() && !isScanning -> {
                         EmptyPreviewState(
-                            title = s.noChangesTitle,
-                            subtitle = s.noChangesSubtitle,
+                            title = if (summary.totalMatched == 0) s.noItemsTitle else s.noChangesTitle,
+                            subtitle = if (summary.totalMatched == 0) s.noItemsSubtitle else s.noChangesSubtitle,
                         )
                     }
                     else -> {
+                        val listState = rememberLazyListState()
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(vertical = 2.dp),
                         ) {
@@ -355,6 +397,10 @@ fun PreviewPane(
                                 )
                             }
                         }
+                        ListScrollbar(
+                            state = listState,
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(2.dp),
+                        )
                     }
                 }
             }
@@ -376,7 +422,8 @@ fun PreviewPane(
                 ) {
                     val dotColor = when {
                         summary.blockingCount > 0 -> MaterialTheme.colorScheme.error
-                        summary.changedCount > 0 -> MaterialTheme.colorScheme.primary
+                        isExecuting || summary.changedCount > 0 -> MaterialTheme.colorScheme.primary
+                        rulesApplied -> diffColors.addedFg
                         else -> MaterialTheme.colorScheme.outline
                     }
                     Box(
@@ -387,6 +434,8 @@ fun PreviewPane(
                     )
                     Text(
                         text = when {
+                            isExecuting -> s.executingFooter
+                            rulesApplied -> if (isWidePreview) s.rulesAppliedHint else s.rulesAppliedHintCompact
                             summary.blockingCount > 0 -> s.blockingDisabledHint
                             isWidePreview -> s.statusReady
                             else -> s.statusReadyCompact
@@ -396,7 +445,17 @@ fun PreviewPane(
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (issuesOnly || summary.blockingCount > 0) {
+                        TextButton(
+                            onClick = { onToggleIssuesOnly(!issuesOnly) },
+                            contentPadding = PaddingValues(horizontal = 10.dp),
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text(if (issuesOnly) s.showAllItems else s.showIssuesOnly, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -413,16 +472,27 @@ fun PreviewPane(
                             Text(s.undoWithCount(undoCount), style = MaterialTheme.typography.labelMedium)
                         }
                     }
-                    Button(
-                        onClick = onExecute,
-                        enabled = canExecute,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                        modifier = Modifier.height(36.dp),
-                    ) {
-                        Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(s.renameButton(summary.changedCount), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    if (rulesApplied) {
+                        OutlinedButton(
+                            onClick = onReapplyRules,
+                            enabled = !isExecuting && !isScanning,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) {
+                            Text(s.applyAgain, style = MaterialTheme.typography.labelMedium)
+                        }
+                    } else {
+                        Button(
+                            onClick = onExecute,
+                            enabled = canExecute,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                            modifier = Modifier.height(36.dp),
+                        ) {
+                            Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(s.renameButton(summary.changedCount), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -626,11 +696,13 @@ private fun MiniStatPill(
     text: String,
     bg: Color,
     fg: Color,
+    onClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
         Text(
@@ -647,6 +719,7 @@ private fun MiniStatPill(
 private fun EmptyPreviewState(
     title: String,
     subtitle: String,
+    actions: @Composable () -> Unit = {},
 ) {
     Box(
         modifier = Modifier.fillMaxSize().padding(32.dp),
@@ -679,7 +752,9 @@ private fun EmptyPreviewState(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
+            actions()
         }
     }
 }

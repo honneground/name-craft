@@ -1,5 +1,6 @@
 package com.namecraft.platform
 
+import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
 import com.namecraft.model.FileItem
 import kotlinx.coroutines.Dispatchers
@@ -7,9 +8,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
+import java.io.IOException
+import java.nio.file.AccessDeniedException
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
@@ -25,27 +30,52 @@ class DesktopRenameOperations : RenameOperations {
             runCatching {
                 val source = Paths.get(itemRef).normalize()
                 val parent = source.parent ?: error("Item has no parent directory: $itemRef")
-                val target = parent.resolve(newName).normalize()
-                try {
-                    Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(source, target)
+                val target = parent.resolve(newName)
+                require(target.fileName?.toString() == newName && target.normalize() == target) {
+                    "'$newName' is not a plain file name"
                 }
+                moveWithoutReplacing(source, target)
                 target.toString()
-            }
+            }.recoverCatching { throw IOException(describe(it, newName), it) }
         }
 
+    /**
+     * Never uses ATOMIC_MOVE on a different entry: it silently replaces an existing target on
+     * every platform, which would destroy the user's file.
+     */
+    private fun moveWithoutReplacing(source: Path, target: Path) {
+        val sourceName = source.fileName.toString()
+        val targetName = target.fileName.toString()
+        val isCaseOnly = sourceName != targetName && sourceName.equals(targetName, ignoreCase = true)
+        if (isCaseOnly && Files.exists(target, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(source, target)) {
+            // Files.move treats this as "nothing to do" on case-insensitive filesystems.
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
+            return
+        }
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw FileAlreadyExistsException(target.toString())
+        Files.move(source, target)
+    }
+
+    private fun describe(error: Throwable, newName: String): String = when (error) {
+        is FileAlreadyExistsException -> "'$newName' already exists"
+        is NoSuchFileException -> "the item no longer exists"
+        is AccessDeniedException -> "access denied, or the item is open in another program"
+        is FileSystemException -> error.reason?.trim() ?: "the system refused the rename"
+        else -> error.message ?: error::class.simpleName ?: "unknown error"
+    }
+
+    // Stored refs may be invalid paths by now (edited history, removed drive): treat as missing.
     override suspend fun exists(itemRef: String): Boolean = withContext(Dispatchers.IO) {
-        Files.exists(Paths.get(itemRef).normalize(), LinkOption.NOFOLLOW_LINKS)
+        runCatching { Files.exists(Paths.get(itemRef).normalize(), LinkOption.NOFOLLOW_LINKS) }.getOrDefault(false)
     }
 
     override suspend fun resolveChildRef(parentRef: String, name: String): String? =
         withContext(Dispatchers.IO) {
-            Paths.get(parentRef).resolve(name).normalize().toString()
+            runCatching { Paths.get(parentRef).resolve(name).normalize().toString() }.getOrNull()
         }
 
     override suspend fun parentRefOf(itemRef: String): String? = withContext(Dispatchers.IO) {
-        Paths.get(itemRef).normalize().parent?.toString()
+        runCatching { Paths.get(itemRef).normalize().parent?.toString() }.getOrNull()
     }
 }
 
@@ -119,49 +149,68 @@ class DesktopFileSystem : PlatformFileSystem {
                 items = items,
             )
         }
-        val items = withContext(Dispatchers.IO) {
-            val out = mutableListOf<FileItem>()
-            var count = 0
-            for (file in files) {
-                coroutineContext.ensureActive()
-                val p = file.toPath().toAbsolutePath().normalize()
-                if (!Files.exists(p)) continue
-                if (Files.isDirectory(p)) {
-                    val parent = p.parent ?: p
-                    readItem(p, parent, 0)?.let {
-                        out += it
-                        count++
-                    }
-                    if (includeSubfolders) {
-                        out += scanDirectoryRecursive(
-                            dir = p,
-                            rootPath = parent,
-                            depth = 1,
-                            onProgress = { n -> onProgress(count + n) },
-                            includeSubfolders = true,
-                        )
-                        count = out.size
-                    }
-                } else {
-                    val parent = p.parent ?: p
-                    readItem(p, parent, 0)?.let {
-                        out += it
-                        count++
-                        if (count % 100 == 0) onProgress(count)
-                    }
-                }
+        return readSelection(files.map { it.toPath().toAbsolutePath().normalize() }, includeSubfolders, onProgress)
+    }
+
+    override suspend fun scanSelection(
+        refs: List<String>,
+        includeSubfolders: Boolean,
+        onProgress: (scannedCount: Int) -> Unit,
+    ): PickedSource? = readSelection(refs.map { Paths.get(it) }, includeSubfolders, onProgress)
+
+    private suspend fun readSelection(
+        paths: List<Path>,
+        includeSubfolders: Boolean,
+        onProgress: (scannedCount: Int) -> Unit,
+    ): PickedSource? = withContext(Dispatchers.IO) {
+        // Explorer search results can contain a folder and something inside it: keep each item once.
+        val found = LinkedHashMap<String, FileItem>()
+        val picked = paths.distinct().filter { Files.exists(it, LinkOption.NOFOLLOW_LINKS) }
+        if (picked.isEmpty()) return@withContext null
+        val baseDepth = picked.minOf { it.nameCount }
+
+        for (path in picked) {
+            coroutineContext.ensureActive()
+            val parent = path.parent ?: continue
+            // Real nesting depth, because folders must be renamed after whatever is inside them.
+            val depth = path.nameCount - baseDepth
+            val item = readItem(path, parent, depth) ?: continue
+            found[item.id] = item
+            if (item.isDirectory && includeSubfolders && !isLinkedDirectory(path)) {
+                val before = found.size
+                scanDirectoryRecursive(
+                    dir = path,
+                    rootPath = parent,
+                    depth = depth + 1,
+                    onProgress = { n -> onProgress(before + n) },
+                ).forEach { found[it.id] = it }
             }
-            onProgress(out.size)
-            out.sortedBy { it.relativeDisplayPath.lowercase() }
+            if (found.size % 100 == 0) onProgress(found.size)
         }
-        val firstParent = files.first().toPath().toAbsolutePath().normalize().parent?.toString()
-            ?: files.first().absolutePath
-        return PickedSource(
-            rootRef = firstParent,
-            label = if (files.size == 1) files[0].name else "${files.size} selected items",
-            items = items,
+        onProgress(found.size)
+
+        PickedSource(
+            rootRef = (picked.first().parent ?: picked.first()).toString(),
+            label = if (picked.size == 1) picked.first().fileName.toString() else "${picked.size} selected items",
+            items = found.values.sortedWith(NaturalOrder.fileItems),
+            selectionRefs = picked.map { it.toString() },
+            occupiedNames = unselectedNames(found),
         )
     }
+
+    /** Names next to the picked items, so the preview can warn before a rename collides with them. */
+    private fun unselectedNames(selected: Map<String, FileItem>): Map<String, Set<String>> =
+        selected.values.map { it.parentRef }.distinct().associateWith { parentRef ->
+            try {
+                Files.list(Paths.get(parentRef)).use { stream ->
+                    stream.toList()
+                        .filter { it.toAbsolutePath().normalize().toString() !in selected }
+                        .mapTo(HashSet()) { it.fileName.toString() }
+                }
+            } catch (_: Exception) {
+                emptySet()
+            }
+        }
 
     private suspend fun scanPath(
         rootPath: Path,
@@ -169,7 +218,7 @@ class DesktopFileSystem : PlatformFileSystem {
         onProgress: (scannedCount: Int) -> Unit,
     ): List<FileItem> = withContext(Dispatchers.IO) {
         val result = scanDirectoryRecursive(rootPath, rootPath, 0, onProgress, includeSubfolders)
-        result.sortedWith(compareBy({ !it.isDirectory }, { it.relativeDisplayPath.lowercase() }))
+        result.sortedWith(NaturalOrder.fileItems)
     }
 
     private suspend fun scanDirectoryRecursive(
@@ -201,13 +250,21 @@ class DesktopFileSystem : PlatformFileSystem {
                 if (scanned % 100 == 0) {
                     onProgress(scanned)
                 }
-                if (item.isDirectory && includeSubfolders) {
+                if (item.isDirectory && includeSubfolders && !isLinkedDirectory(child)) {
                     stack.add(child to (currentDepth + 1))
                 }
             }
         }
         onProgress(scanned)
         return collected
+    }
+
+    /** Windows junctions report as plain directories and can point back at an ancestor. */
+    private fun isLinkedDirectory(dir: Path): Boolean = try {
+        Files.readAttributes(dir, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).isOther &&
+            dir.toRealPath() != dir.toRealPath(LinkOption.NOFOLLOW_LINKS)
+    } catch (_: IOException) {
+        true
     }
 
     private fun readItem(path: Path, rootPath: Path, depth: Int): FileItem? {

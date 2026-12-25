@@ -246,3 +246,14 @@ fun RenameRule.withCollapsed(collapsed: Boolean): RenameRule = when (this) {
     is ExtensionRule -> copy(collapsed = collapsed)
     is TrimCleanRule -> copy(collapsed = collapsed)
 }
+
+fun RenameRule.withId(id: String): RenameRule = when (this) {
+    is ReplaceRule -> copy(id = id)
+    is RegexRule -> copy(id = id)
+    is InsertRule -> copy(id = id)
+    is RemoveRule -> copy(id = id)
+    is CaseRule -> copy(id = id)
+    is NumberingRule -> copy(id = id)
+    is ExtensionRule -> copy(id = id)
+    is TrimCleanRule -> copy(id = id)
+}

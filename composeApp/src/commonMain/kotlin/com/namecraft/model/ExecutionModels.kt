@@ -42,6 +42,7 @@ data class ExecutionResult(
     val succeeded: Int,
     val failed: Int,
     val skipped: Int,
+    /** What can (still) be undone after this run; null when nothing is left to restore. */
     val undoBatch: UndoBatch?,
     val logs: List<ActivityLogEntry>,
 )

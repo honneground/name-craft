@@ -1,5 +1,6 @@
 package com.namecraft.platform
 
+import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
 import com.namecraft.model.FileItem
 import kotlinx.browser.window
@@ -7,6 +8,10 @@ import kotlinx.browser.window
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 @JsFun("() => Date.now()")
 private external fun jsDateNow(): Double
+
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+@JsFun("(ms) => -new Date(ms).getTimezoneOffset() * 60000")
+private external fun jsUtcOffsetMillis(epochMillis: Double): Double
 
 private class VirtualRenameOperations(
     private val nodes: MutableMap<String, FileItem>,
@@ -93,10 +98,16 @@ class WasmFileSystem : PlatformFileSystem {
     ): List<FileItem> {
         val items = nodes.values
             .filter { includeSubfolders || it.depth == 0 }
-            .sortedWith(compareBy({ !it.isDirectory }, { it.relativeDisplayPath.lowercase() }))
+            .sortedWith(NaturalOrder.fileItems)
         onProgress(items.size)
         return items
     }
+
+    override suspend fun scanSelection(
+        refs: List<String>,
+        includeSubfolders: Boolean,
+        onProgress: (scannedCount: Int) -> Unit,
+    ): PickedSource? = null
 
     override suspend fun resetDemo(): PickedSource = resetDemo(includeSubfolders = false)
 
@@ -107,7 +118,7 @@ class WasmFileSystem : PlatformFileSystem {
             label = "Sample Workspace",
             items = nodes.values
                 .filter { includeSubfolders || it.depth == 0 }
-                .sortedWith(compareBy({ !it.isDirectory }, { it.relativeDisplayPath.lowercase() })),
+                .sortedWith(NaturalOrder.fileItems),
         )
     }
 
@@ -142,12 +153,12 @@ class WasmStorage : PlatformStorage {
         null
     }
 
-    override fun writeText(key: String, value: String) {
-        try {
-            window.localStorage.setItem(prefix + key, value)
-        } catch (_: Throwable) {
-            // Storage quota or private browsing restriction.
-        }
+    override fun writeText(key: String, value: String): Boolean = try {
+        window.localStorage.setItem(prefix + key, value)
+        true
+    } catch (_: Throwable) {
+        // Storage quota or private browsing restriction.
+        false
     }
 
     override fun copyToClipboard(text: String) {
@@ -163,3 +174,6 @@ actual fun createPlatformFileSystem(): PlatformFileSystem = WasmFileSystem()
 actual fun createPlatformStorage(): PlatformStorage = WasmStorage()
 @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
 actual fun currentTimeMillis(): Long = jsDateNow().toLong()
+
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+actual fun utcOffsetMillis(epochMillis: Long): Long = jsUtcOffsetMillis(epochMillis.toDouble()).toLong()

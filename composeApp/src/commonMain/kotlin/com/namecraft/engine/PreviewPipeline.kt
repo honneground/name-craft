@@ -18,6 +18,8 @@ object PreviewPipeline {
         includeHidden: Boolean,
         target: RenameTarget,
         filterQuery: String,
+        occupiedNames: Map<String, Set<String>> = emptyMap(),
+        checkCancelled: () -> Unit = {},
     ): PreviewOutput {
         val matched = FilterEngine.filter(
             items = allItems,
@@ -29,6 +31,7 @@ object PreviewPipeline {
 
         val candidates = ArrayList<PreviewItem>(matched.size)
         for (i in matched.indices) {
+            checkCancelled()
             val item = matched[i]
             val result = pipeline.apply(item, i)
             val isChanged = result.newName != item.name
@@ -47,7 +50,7 @@ object PreviewPipeline {
             )
         }
 
-        val validated = ConflictValidator.validate(candidates, allItems)
+        val validated = ConflictValidator.validate(candidates, allItems, occupiedNames)
         var changedCount = 0
         var blockingCount = 0
         var warningCount = 0

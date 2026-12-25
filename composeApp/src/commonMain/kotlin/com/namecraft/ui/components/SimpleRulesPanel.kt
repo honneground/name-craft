@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FindReplace
@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.namecraft.i18n.LocalAppStrings
@@ -149,26 +148,18 @@ fun SimpleRulesPanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        CompactTextField(
-                            value = config.numberStart.toString(),
-                            onValueChange = { v ->
-                                val parsed = v.filter { it.isDigit() || it == '-' }.toIntOrNull()
-                                if (parsed != null || v.isEmpty()) {
-                                    onUpdate { it.copy(numberStart = parsed ?: 1) }
-                                }
-                            },
+                        IntField(
+                            value = config.numberStart,
+                            onValueChange = { n -> onUpdate { it.copy(numberStart = n) } },
+                            range = -999_999_999..999_999_999,
                             label = s.numberingStart,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                         )
-                        CompactTextField(
-                            value = config.numberPadding.toString(),
-                            onValueChange = { v ->
-                                val parsed = v.filter { it.isDigit() }.toIntOrNull()?.coerceIn(1, 10)
-                                if (parsed != null) onUpdate { it.copy(numberPadding = parsed) }
-                            },
+                        IntField(
+                            value = config.numberPadding,
+                            onValueChange = { n -> onUpdate { it.copy(numberPadding = n) } },
+                            range = 1..10,
                             label = s.numberingPadding,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                         )
                         CompactTextField(
@@ -236,7 +227,7 @@ fun SimpleRulesPanel(
                 horizontalArrangement = Arrangement.End,
             ) {
                 TextButton(onClick = onClear) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = null)
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text(
                         text = " ${s.reset}",
                         style = MaterialTheme.typography.labelMedium,

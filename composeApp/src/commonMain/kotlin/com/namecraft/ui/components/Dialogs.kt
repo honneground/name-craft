@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -63,7 +64,7 @@ fun ActivityLogDialog(
                                     color = levelColor,
                                 )
                                 Text(
-                                    text = "${DateFormatter.formatIsoDate(entry.timestampMillis)} ${DateFormatter.formatTimeOfDay(entry.timestampMillis)}",
+                                    text = "${DateFormatter.localIsoDate(entry.timestampMillis)} ${DateFormatter.localTimeOfDay(entry.timestampMillis)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -96,6 +97,30 @@ fun ActivityLogDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) { Text(s.close) }
+        },
+    )
+}
+
+@Composable
+fun PresetDeleteDialog(
+    presetName: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val s = LocalAppStrings.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(s.presetDeleteTitle(presetName)) },
+        text = { Text(s.presetDeleteBody) },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancel) } },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) { Text(s.presetDelete) }
         },
     )
 }

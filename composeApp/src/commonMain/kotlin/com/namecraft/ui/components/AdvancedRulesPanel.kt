@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -57,10 +57,10 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.namecraft.engine.RuleEngine
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.model.BracketType
 import com.namecraft.model.CaseMode
@@ -98,7 +98,7 @@ fun AdvancedRulesPanel(
     onLoadPreset: (String) -> Unit,
     onOpenSavePreset: () -> Unit,
     onOpenRenamePreset: (RulePreset) -> Unit,
-    onDeletePreset: (String) -> Unit,
+    onDeletePreset: (RulePreset) -> Unit,
     onOpenImportPresets: () -> Unit,
     onExportPresets: () -> Unit,
     modifier: Modifier = Modifier,
@@ -175,7 +175,7 @@ fun AdvancedRulesPanel(
                     SmallIconAction(Icons.Rounded.Save, s.presetSave, enabled = rules.isNotEmpty(), onClick = onOpenSavePreset)
                     if (activePreset != null) {
                         SmallIconAction(Icons.Rounded.Edit, s.presetRename, onClick = { onOpenRenamePreset(activePreset) })
-                        SmallIconAction(Icons.Rounded.DeleteOutline, s.presetDelete, onClick = { onDeletePreset(activePreset.id) })
+                        SmallIconAction(Icons.Rounded.DeleteOutline, s.presetDelete, onClick = { onDeletePreset(activePreset) })
                     }
                     SmallIconAction(Icons.Rounded.Upload, s.presetImport, onClick = onOpenImportPresets)
                     SmallIconAction(Icons.Rounded.Download, s.presetExport, enabled = presets.isNotEmpty(), onClick = onExportPresets)
@@ -197,7 +197,11 @@ fun AdvancedRulesPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (rules.isNotEmpty()) {
-                    TextButton(onClick = onClearRules, modifier = Modifier.height(28.dp)) {
+                    TextButton(
+                        onClick = onClearRules,
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.height(28.dp),
+                    ) {
                         Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(14.dp))
                         Text(" ${s.clearRules}", style = MaterialTheme.typography.labelSmall)
                     }
@@ -289,12 +293,14 @@ private fun SmallIconAction(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.size(30.dp),
-    ) {
-        Icon(icon, contentDescription = description, modifier = Modifier.size(16.dp))
+    WithTooltip(description) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(30.dp),
+        ) {
+            Icon(icon, contentDescription = description, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
@@ -444,7 +450,7 @@ private fun ruleSummary(rule: RenameRule): String = when (rule) {
         RemoveMode.BRACKETS -> rule.bracketType.name.lowercase()
     }
     is CaseRule -> rule.mode.name.lowercase()
-    is NumberingRule -> "${rule.position.name.lowercase()} ${rule.start.toString().padStart(rule.padding, '0')}"
+    is NumberingRule -> "${rule.position.name.lowercase()} ${RuleEngine.formatNumber(rule.start.toLong(), rule.padding)}"
     is ExtensionRule -> if (rule.mode == ExtensionMode.REPLACE) ".${rule.replacement}" else rule.mode.name.lowercase()
     is TrimCleanRule -> buildList {
         if (rule.trimWhitespace) add("trim")
@@ -587,11 +593,11 @@ private fun InsertRuleEditor(rule: InsertRule, onUpdate: (RenameRule) -> Unit) {
             height = 30.dp,
         )
         if (rule.mode == InsertMode.AT_INDEX) {
-            CompactTextField(
-                value = rule.index.toString(),
-                onValueChange = { v -> onUpdate(rule.copy(index = v.filter { it.isDigit() }.toIntOrNull() ?: 0)) },
+            IntField(
+                value = rule.index,
+                onValueChange = { onUpdate(rule.copy(index = it)) },
+                range = 0..255,
                 placeholder = s.insertIndex,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 height = 30.dp,
                 modifier = Modifier.width(64.dp),
             )
@@ -625,28 +631,28 @@ private fun RemoveRuleEditor(rule: RemoveRule, onUpdate: (RenameRule) -> Unit) {
     }
     when (rule.mode) {
         RemoveMode.FIRST_N, RemoveMode.LAST_N -> {
-            CompactTextField(
-                value = rule.count.toString(),
-                onValueChange = { v -> onUpdate(rule.copy(count = v.filter { it.isDigit() }.toIntOrNull() ?: 0)) },
+            IntField(
+                value = rule.count,
+                onValueChange = { onUpdate(rule.copy(count = it)) },
+                range = 0..255,
                 label = s.removeCount,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.width(120.dp),
             )
         }
         RemoveMode.RANGE -> {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CompactTextField(
-                    value = rule.startIndex.toString(),
-                    onValueChange = { v -> onUpdate(rule.copy(startIndex = v.filter { it.isDigit() }.toIntOrNull() ?: 0)) },
+                IntField(
+                    value = rule.startIndex,
+                    onValueChange = { onUpdate(rule.copy(startIndex = it)) },
+                    range = 0..255,
                     label = s.removeStart,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                 )
-                CompactTextField(
-                    value = rule.endIndex.toString(),
-                    onValueChange = { v -> onUpdate(rule.copy(endIndex = v.filter { it.isDigit() }.toIntOrNull() ?: 0)) },
+                IntField(
+                    value = rule.endIndex,
+                    onValueChange = { onUpdate(rule.copy(endIndex = it)) },
+                    range = 0..255,
                     label = s.removeEnd,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -716,25 +722,25 @@ private fun CaseRuleEditor(rule: CaseRule, onUpdate: (RenameRule) -> Unit) {
 private fun NumberingRuleEditor(rule: NumberingRule, onUpdate: (RenameRule) -> Unit) {
     val s = LocalAppStrings.current
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactTextField(
-            value = rule.start.toString(),
-            onValueChange = { v -> onUpdate(rule.copy(start = v.filter { it.isDigit() || it == '-' }.toIntOrNull() ?: 1)) },
+        IntField(
+            value = rule.start,
+            onValueChange = { onUpdate(rule.copy(start = it)) },
+            range = -999_999_999..999_999_999,
             label = s.numberingStart,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f),
         )
-        CompactTextField(
-            value = rule.step.toString(),
-            onValueChange = { v -> onUpdate(rule.copy(step = v.filter { it.isDigit() || it == '-' }.toIntOrNull() ?: 1)) },
+        IntField(
+            value = rule.step,
+            onValueChange = { onUpdate(rule.copy(step = it)) },
+            range = -9_999..9_999,
             label = s.numberingStep,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f),
         )
-        CompactTextField(
-            value = rule.padding.toString(),
-            onValueChange = { v -> onUpdate(rule.copy(padding = v.filter { it.isDigit() }.toIntOrNull()?.coerceIn(1, 10) ?: 1)) },
+        IntField(
+            value = rule.padding,
+            onValueChange = { onUpdate(rule.copy(padding = it)) },
+            range = 1..10,
             label = s.numberingPadding,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f),
         )
     }
