@@ -1,4 +1,4 @@
-const CACHE_NAME = "namecraft-pwa-v1";
+const CACHE_NAME = "namecraft-pwa-v2";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -51,7 +51,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first with background fill for versioned Wasm, JS, MJS, icons, and assets.
+  // Same for files whose name stays the same across deployments: serving an old composeApp.js
+  // from cache would pin users to the version they first visited.
+  if (!/[0-9a-f]{16,}/.test(url.pathname)) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === "basic") {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((cached) => cached || Response.error()))
+    );
+    return;
+  }
+
+  // Cache-first for content-hashed files (Wasm), which never change under the same name.
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;

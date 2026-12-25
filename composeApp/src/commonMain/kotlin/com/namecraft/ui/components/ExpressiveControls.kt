@@ -8,7 +8,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,17 +19,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,10 +57,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -136,6 +148,7 @@ fun CompactTextField(
     cornerRadius: Dp = 11.dp,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     textStyle: TextStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+    onFocusChange: (Boolean) -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(cornerRadius)
@@ -216,7 +229,11 @@ fun CompactTextField(
                         keyboardOptions = keyboardOptions,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onFocusChanged { focused = it.isFocused },
+                            .semantics { contentDescription = label ?: placeholder }
+                            .onFocusChanged {
+                                focused = it.isFocused
+                                onFocusChange(it.isFocused)
+                            },
                     )
                 }
                 if (showClearButton && value.isNotEmpty()) {
@@ -245,6 +262,61 @@ fun CompactTextField(
     }
 }
 
+/**
+ * Whole-number field that can be emptied and retyped: [onValueChange] only sees complete numbers
+ * within [range], and leaving the field shows the value in effect again.
+ */
+@Composable
+fun IntField(
+    value: Int,
+    onValueChange: (Int) -> Unit,
+    range: IntRange,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String = "",
+    height: Dp = 38.dp,
+) {
+    var text by remember { mutableStateOf(value.toString()) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(value, focused) {
+        if (!focused || (text.toIntOrNull() ?: value) != value) text = value.toString()
+    }
+    CompactTextField(
+        value = text,
+        onValueChange = { input ->
+            val cleaned = input.filterIndexed { i, ch -> ch in '0'..'9' || (ch == '-' && i == 0 && range.first < 0) }
+            val number = cleaned.toIntOrNull()
+            if (number == null) {
+                // Keep "" and "-" as steps on the way to a number; drop anything too large.
+                if (cleaned.none { it.isDigit() }) text = cleaned
+            } else {
+                val accepted = number.coerceIn(range)
+                text = if (accepted == number) cleaned else accepted.toString()
+                onValueChange(accepted)
+            }
+        },
+        modifier = modifier,
+        placeholder = placeholder,
+        label = label,
+        isError = focused && text.toIntOrNull() == null,
+        height = height,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        onFocusChange = { focused = it },
+    )
+}
+
+/** Names icon-only buttons on hover and long press. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WithTooltip(text: String, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(text) } },
+        state = rememberTooltipState(),
+        content = content,
+    )
+}
+
 @Composable
 fun <T> PillSegmentedControl(
     options: List<T>,
@@ -255,6 +327,11 @@ fun <T> PillSegmentedControl(
     height: Dp = 32.dp,
     expandItems: Boolean = true,
 ) {
+    // In dark themes the lightest surface is the darkest color, which made the selection look like
+    // a hole instead of a highlight.
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val selectedBg = if (isDark) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
+    val selectedFg = if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
     Surface(
         modifier = modifier.height(height),
         shape = RoundedCornerShape(50),
@@ -269,12 +346,12 @@ fun <T> PillSegmentedControl(
             options.forEach { option ->
                 val isSelected = option == selected
                 val bg by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                    targetValue = if (isSelected) selectedBg else Color.Transparent,
                     animationSpec = spring(stiffness = Spring.StiffnessMedium),
                     label = "segBg",
                 )
                 val fg by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = if (isSelected) selectedFg else MaterialTheme.colorScheme.onSurfaceVariant,
                     animationSpec = spring(stiffness = Spring.StiffnessMedium),
                     label = "segFg",
                 )
@@ -293,11 +370,7 @@ fun <T> PillSegmentedControl(
                                 )
                             } else Modifier
                         )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.Tab,
-                        ) { onSelect(option) }
+                        .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(option) }
                         .padding(horizontal = if (expandItems) 8.dp else 11.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -349,7 +422,7 @@ fun CompactTogglePill(
             .clip(RoundedCornerShape(50))
             .background(bg, RoundedCornerShape(50))
             .border(1.dp, border, RoundedCornerShape(50))
-            .clickable(role = Role.Checkbox) { onCheckedChange(!checked) }
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onCheckedChange)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

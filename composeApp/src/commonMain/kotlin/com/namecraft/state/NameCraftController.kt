@@ -1,13 +1,18 @@
 package com.namecraft.state
 
 import com.namecraft.engine.DateFormatter
+import com.namecraft.engine.JournalRecovery
+import com.namecraft.engine.LogRenameJournal
 import com.namecraft.engine.PreviewPipeline
+import com.namecraft.engine.RefRemapper
+import com.namecraft.engine.RenameJournal
 import com.namecraft.engine.TwoPhaseRenameExecutor
 import com.namecraft.i18n.EnglishStrings
 import com.namecraft.model.ActivityLogEntry
 import com.namecraft.model.AppSettings
 import com.namecraft.model.CaseRule
 import com.namecraft.model.EditorMode
+import com.namecraft.model.ExecutionResult
 import com.namecraft.model.ExtensionRule
 import com.namecraft.model.FileItem
 import com.namecraft.model.InsertRule
@@ -28,6 +33,9 @@ import com.namecraft.model.TrimCleanRule
 import com.namecraft.model.UndoBatch
 import com.namecraft.model.withCollapsed
 import com.namecraft.model.withEnabled
+import com.namecraft.model.withId
+import com.namecraft.platform.AppendLog
+import com.namecraft.platform.PickedSource
 import com.namecraft.platform.PlatformFileSystem
 import com.namecraft.platform.PlatformInfo
 import com.namecraft.platform.PlatformStorage
@@ -36,7 +44,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlin.concurrent.Volatile
 
 enum class RuleKind {
     REPLACE,
@@ -62,6 +73,9 @@ data class NameCraftUiState(
     val rootRef: String? = null,
     val rootLabel: String? = null,
     val allItems: List<FileItem> = emptyList(),
+    /** Set when individual items were picked; rescans then stay limited to these. */
+    val selectionRefs: List<String>? = null,
+    val occupiedNames: Map<String, Set<String>> = emptyMap(),
     val includeSubfolders: Boolean = false,
     val includeHidden: Boolean = false,
     val changedOnly: Boolean = false,
@@ -74,6 +88,14 @@ data class NameCraftUiState(
     val activePresetId: String? = null,
     val previewItems: List<PreviewItem> = emptyList(),
     val summary: PreviewSummary = PreviewSummary(),
+    /** True while [previewItems] does not reflect the current rules, filter or items yet. */
+    val isPreviewStale: Boolean = false,
+    /**
+     * True after a rename until the rules change or other items are loaded. The rules rest so that
+     * a second click cannot add the same prefix twice.
+     */
+    val rulesApplied: Boolean = false,
+    val issuesOnly: Boolean = false,
     val isScanning: Boolean = false,
     val scannedCount: Int = 0,
     val isExecuting: Boolean = false,
@@ -83,6 +105,7 @@ data class NameCraftUiState(
     val activityLog: List<ActivityLogEntry> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val statusBanner: String? = null,
+    val bannerOffersUndo: Boolean = false,
     val presetError: String? = null,
 ) {
     val activeRules: List<RenameRule>
@@ -91,12 +114,19 @@ data class NameCraftUiState(
             EditorMode.ADVANCED -> advancedRules
         }
 
-    val visiblePreviewItems: List<PreviewItem>
-        get() = if (changedOnly) previewItems.filter { it.isChanged || it.hasBlockingIssue } else previewItems
+    val visiblePreviewItems: List<PreviewItem> by lazy {
+        when {
+            issuesOnly && (summary.blockingCount > 0 || summary.warningCount > 0) ->
+                previewItems.filter { it.issues.isNotEmpty() }
+            changedOnly && !rulesApplied -> previewItems.filter { it.isChanged || it.hasBlockingIssue }
+            else -> previewItems
+        }
+    }
 
     val canExecute: Boolean
         get() = !isScanning &&
             !isExecuting &&
+            !rulesApplied &&
             summary.changedCount > 0 &&
             summary.blockingCount == 0
 }
@@ -112,12 +142,17 @@ class NameCraftController(
         encodeDefaults = true
     }
 
+    private val compactJson = Json { ignoreUnknownKeys = true }
+
     private val _state = MutableStateFlow(
         NameCraftUiState(platformInfo = fileSystem.info)
     )
     val state: StateFlow<NameCraftUiState> = _state.asStateFlow()
 
+    @Volatile
+    private var scanGeneration = 0
     private var scanJob: Job? = null
+    private var subfoldersBeforeRescan: Boolean? = null
     private var previewJob: Job? = null
     private var ruleIdCounter = 1L
 
@@ -125,6 +160,10 @@ class NameCraftController(
         loadPersistedState()
         if (fileSystem.info.isDemoSandbox) {
             loadDemoWorkspace()
+        } else {
+            scope.launch {
+                withContext(Dispatchers.Default) { recoverInterruptedBatch() }
+            }
         }
     }
 
@@ -144,11 +183,18 @@ class NameCraftController(
         }
 
         storage.readText(KEY_PRESETS)?.let { raw ->
-            runCatching { json.decodeFromString<PresetBundle>(raw) }.getOrNull()?.let { bundle ->
+            val bundle = runCatching { json.decodeFromString<PresetBundle>(raw) }.getOrNull()
+            if (bundle != null) {
                 _state.update { it.copy(presets = bundle.presets) }
+            } else {
+                // The next save would overwrite the unreadable file; keep a copy of it.
+                storage.writeText(KEY_PRESETS_BACKUP, raw)
+                showBanner("Saved presets could not be read. A copy was kept as $KEY_PRESETS_BACKUP.")
             }
         }
 
+        // The sandbox starts over on every visit, so an older history would point at nothing.
+        if (fileSystem.info.isDemoSandbox) return
         storage.readText(KEY_UNDO)?.let { raw ->
             runCatching { json.decodeFromString<List<UndoBatch>>(raw) }.getOrNull()?.let { history ->
                 _state.update { it.copy(undoStack = history.take(MAX_UNDO_BATCHES)) }
@@ -172,116 +218,84 @@ class NameCraftController(
         storage.writeText(KEY_PRESETS, json.encodeToString(bundle))
     }
 
-    private fun persistUndoHistory() {
-        storage.writeText(KEY_UNDO, json.encodeToString(_state.value.undoStack))
+    private fun persistUndoHistory(): Boolean =
+        fileSystem.info.isDemoSandbox ||
+            storage.writeText(KEY_UNDO, compactJson.encodeToString(_state.value.undoStack))
+
+    private fun showBanner(message: String, offersUndo: Boolean = false) {
+        _state.update { it.copy(statusBanner = message, bannerOffersUndo = offersUndo) }
     }
 
     private fun currentStrings() = EnglishStrings
 
     private fun loadDemoWorkspace() {
-        scanJob?.cancel()
-        scanJob = scope.launch {
-            val includeSub = _state.value.includeSubfolders
-            val picked = fileSystem.resetDemo() ?: return@launch
-            val items = fileSystem.scanRoot(picked.rootRef, includeSub) {}
-            _state.update {
-                it.copy(
-                    rootRef = picked.rootRef,
-                    rootLabel = picked.label,
-                    allItems = items,
-                    isScanning = false,
-                    scannedCount = items.size,
-                )
-            }
-            schedulePreview(immediate = true)
+        launchScan("Failed to load the sample") {
+            val picked = fileSystem.resetDemo() ?: return@launchScan null
+            picked.copy(items = fileSystem.scanRoot(picked.rootRef, _state.value.includeSubfolders) {})
         }
     }
 
     fun resetDemo() {
-        if (!fileSystem.info.isDemoSandbox) return
-        _state.update { it.copy(undoStack = emptyList(), statusBanner = null) }
+        if (!fileSystem.info.isDemoSandbox || _state.value.isExecuting) return
+        _state.update { it.copy(undoStack = emptyList()) }
         loadDemoWorkspace()
     }
 
-    fun openFolder() {
+    fun openFolder() = launchScan("Failed to scan folder") { onProgress ->
+        fileSystem.pickDirectory(_state.value.includeSubfolders, onProgress)
+    }
+
+    fun addFiles() = launchScan("Failed to read files") { onProgress ->
+        fileSystem.pickFiles(_state.value.includeSubfolders, onProgress)
+    }
+
+    /** Loads items from a platform-specific source such as drag and drop. */
+    fun loadSource(load: suspend (includeSubfolders: Boolean, onProgress: (Int) -> Unit) -> PickedSource?) =
+        launchScan("Failed to read dropped items") { onProgress ->
+            load(_state.value.includeSubfolders, onProgress)
+        }
+
+    /** Runs [load] as the only active scan. Results and errors of a superseded scan are ignored. */
+    private fun launchScan(
+        fallbackError: String,
+        load: suspend (onProgress: (Int) -> Unit) -> PickedSource?,
+    ) {
+        if (_state.value.isExecuting) return
         scanJob?.cancel()
+        val generation = ++scanGeneration
+        _state.update { it.copy(isScanning = true, scannedCount = 0, statusBanner = null) }
         scanJob = scope.launch {
-            _state.update { it.copy(isScanning = true, scannedCount = 0, statusBanner = null) }
             try {
-                val picked = fileSystem.pickDirectory(_state.value.includeSubfolders) { count ->
-                    _state.update { it.copy(scannedCount = count) }
+                val picked = load { count ->
+                    if (generation == scanGeneration) _state.update { it.copy(scannedCount = count) }
                 }
-                if (picked != null) {
-                    _state.update {
-                        it.copy(
-                            rootRef = picked.rootRef,
-                            rootLabel = picked.label,
-                            allItems = picked.items,
-                            isScanning = false,
-                            scannedCount = picked.items.size,
-                        )
-                    }
-                    schedulePreview(immediate = true)
-                } else {
-                    _state.update { it.copy(isScanning = false) }
-                }
-            } catch (_: CancellationException) {
-                _state.update { it.copy(isScanning = false) }
+                if (generation != scanGeneration) return@launch
+                if (picked != null) applySource(picked) else _state.update { it.copy(isScanning = false) }
+            } catch (e: CancellationException) {
+                if (generation == scanGeneration) _state.update { it.copy(isScanning = false) }
+                throw e
             } catch (e: Throwable) {
-                _state.update {
-                    it.copy(
-                        isScanning = false,
-                        statusBanner = e.message ?: "Failed to scan folder",
-                    )
-                }
+                if (generation != scanGeneration) return@launch
+                _state.update { it.copy(isScanning = false) }
+                showBanner(e.message ?: fallbackError)
             }
         }
     }
 
-    fun addFiles() {
-        scanJob?.cancel()
-        scanJob = scope.launch {
-            _state.update { it.copy(isScanning = true, scannedCount = 0, statusBanner = null) }
-            try {
-                val picked = fileSystem.pickFiles(_state.value.includeSubfolders) { count ->
-                    _state.update { it.copy(scannedCount = count) }
-                }
-                if (picked != null) {
-                    _state.update {
-                        it.copy(
-                            rootRef = picked.rootRef,
-                            rootLabel = picked.label,
-                            allItems = picked.items,
-                            isScanning = false,
-                            scannedCount = picked.items.size,
-                        )
-                    }
-                    schedulePreview(immediate = true)
-                } else {
-                    _state.update { it.copy(isScanning = false) }
-                }
-            } catch (_: CancellationException) {
-                _state.update { it.copy(isScanning = false) }
-            } catch (e: Throwable) {
-                _state.update {
-                    it.copy(
-                        isScanning = false,
-                        statusBanner = e.message ?: "Failed to read files",
-                    )
-                }
-            }
-        }
-    }
-
-    fun applyLoadedSource(rootRef: String, label: String, items: List<FileItem>) {
+    private fun applySource(source: PickedSource) {
+        subfoldersBeforeRescan = null
+        val items = source.items.distinctBy { it.id }
         _state.update {
             it.copy(
-                rootRef = rootRef,
-                rootLabel = label,
+                rootRef = source.rootRef,
+                rootLabel = source.label,
                 allItems = items,
+                selectionRefs = source.selectionRefs,
+                occupiedNames = source.occupiedNames,
                 isScanning = false,
                 scannedCount = items.size,
-                statusBanner = null,
+                rulesApplied = false,
+                issuesOnly = false,
             )
         }
         schedulePreview(immediate = true)
@@ -289,43 +303,32 @@ class NameCraftController(
 
     fun cancelScan() {
         scanJob?.cancel()
-        _state.update { it.copy(isScanning = false) }
+        val previous = subfoldersBeforeRescan
+        subfoldersBeforeRescan = null
+        _state.update { it.copy(isScanning = false, includeSubfolders = previous ?: it.includeSubfolders) }
+        if (previous != null) persistSettings()
     }
 
     fun setIncludeSubfolders(enabled: Boolean) {
+        val before = _state.value
+        if (before.isExecuting) return
         _state.update { it.copy(includeSubfolders = enabled) }
         persistSettings()
-        val rootRef = _state.value.rootRef ?: return
-        rescanRoot(rootRef)
+        if (before.rootRef == null) return
+        val firstChange = subfoldersBeforeRescan ?: before.includeSubfolders
+        launchScan("Rescan failed") { onProgress -> rescanCurrentSource(onProgress) }
+        subfoldersBeforeRescan = firstChange
     }
 
-    private fun rescanRoot(rootRef: String) {
-        scanJob?.cancel()
-        scanJob = scope.launch {
-            _state.update { it.copy(isScanning = true, scannedCount = 0) }
-            try {
-                val items = fileSystem.scanRoot(rootRef, _state.value.includeSubfolders) { count ->
-                    _state.update { it.copy(scannedCount = count) }
-                }
-                _state.update {
-                    it.copy(
-                        allItems = items,
-                        isScanning = false,
-                        scannedCount = items.size,
-                    )
-                }
-                schedulePreview(immediate = true)
-            } catch (_: CancellationException) {
-                _state.update { it.copy(isScanning = false) }
-            } catch (e: Throwable) {
-                _state.update {
-                    it.copy(
-                        isScanning = false,
-                        statusBanner = e.message ?: "Rescan failed",
-                    )
-                }
-            }
-        }
+    /** Re-reads exactly what was loaded: the folder, or only the individually picked items. */
+    private suspend fun rescanCurrentSource(onProgress: (Int) -> Unit = {}): PickedSource? {
+        val snap = _state.value
+        val rootRef = snap.rootRef ?: return null
+        val label = snap.rootLabel ?: ""
+        val selection = snap.selectionRefs
+            ?: return PickedSource(rootRef, label, fileSystem.scanRoot(rootRef, snap.includeSubfolders, onProgress))
+        return fileSystem.scanSelection(selection, snap.includeSubfolders, onProgress)
+            ?: PickedSource(rootRef, label, emptyList(), selectionRefs = selection)
     }
 
     fun setIncludeHidden(enabled: Boolean) {
@@ -339,6 +342,16 @@ class NameCraftController(
         persistSettings()
     }
 
+    fun setIssuesOnly(enabled: Boolean) {
+        _state.update { it.copy(issuesOnly = enabled) }
+    }
+
+    /** Lets the same rules run again on names they already changed. */
+    fun reapplyRules() {
+        _state.update { it.copy(rulesApplied = false) }
+        schedulePreview(immediate = true)
+    }
+
     fun setFilterQuery(query: String) {
         _state.update { it.copy(filterQuery = query) }
         schedulePreview()
@@ -350,20 +363,20 @@ class NameCraftController(
     }
 
     fun setEditorMode(mode: EditorMode) {
-        _state.update { it.copy(editorMode = mode) }
+        _state.update { it.copy(editorMode = mode, rulesApplied = it.rulesApplied && it.editorMode == mode) }
         schedulePreview(immediate = true)
     }
 
     fun updateSimpleConfig(transform: (SimpleConfig) -> SimpleConfig) {
-        _state.update { it.copy(simpleConfig = transform(it.simpleConfig)) }
+        _state.update { it.copy(simpleConfig = transform(it.simpleConfig), rulesApplied = false) }
         schedulePreview()
     }
 
     fun clearCurrentRules() {
         _state.update {
             when (it.editorMode) {
-                EditorMode.SIMPLE -> it.copy(simpleConfig = SimpleConfig())
-                EditorMode.ADVANCED -> it.copy(advancedRules = emptyList(), activePresetId = null)
+                EditorMode.SIMPLE -> it.copy(simpleConfig = SimpleConfig(), rulesApplied = false)
+                EditorMode.ADVANCED -> it.copy(advancedRules = emptyList(), activePresetId = null, rulesApplied = false)
             }
         }
         schedulePreview(immediate = true)
@@ -381,14 +394,15 @@ class NameCraftController(
             RuleKind.EXTENSION -> ExtensionRule(id = id)
             RuleKind.TRIM_CLEAN -> TrimCleanRule(id = id)
         }
-        _state.update { it.copy(advancedRules = it.advancedRules + newRule) }
+        _state.update { it.copy(advancedRules = it.advancedRules + newRule, rulesApplied = false) }
         schedulePreview(immediate = true)
     }
 
     fun updateRule(updated: RenameRule) {
         _state.update { state ->
             state.copy(
-                advancedRules = state.advancedRules.map { if (it.id == updated.id) updated else it }
+                advancedRules = state.advancedRules.map { if (it.id == updated.id) updated else it },
+                rulesApplied = false,
             )
         }
         schedulePreview()
@@ -399,7 +413,8 @@ class NameCraftController(
             state.copy(
                 advancedRules = state.advancedRules.map {
                     if (it.id == id) it.withEnabled(!it.enabled) else it
-                }
+                },
+                rulesApplied = false,
             )
         }
         schedulePreview(immediate = true)
@@ -424,14 +439,14 @@ class NameCraftController(
             if (idx == targetIdx) return@update state
             val item = list.removeAt(idx)
             list.add(targetIdx, item)
-            state.copy(advancedRules = list)
+            state.copy(advancedRules = list, rulesApplied = false)
         }
         schedulePreview(immediate = true)
     }
 
     fun removeRule(id: String) {
         _state.update { state ->
-            state.copy(advancedRules = state.advancedRules.filterNot { it.id == id })
+            state.copy(advancedRules = state.advancedRules.filterNot { it.id == id }, rulesApplied = false)
         }
         schedulePreview(immediate = true)
     }
@@ -461,6 +476,7 @@ class NameCraftController(
             it.copy(
                 editorMode = EditorMode.ADVANCED,
                 advancedRules = preset.rules,
+                rulesApplied = false,
                 activePresetId = preset.id,
                 presetError = null,
             )
@@ -503,7 +519,11 @@ class NameCraftController(
                 json.decodeFromString<PresetBundle>(trimmed).presets
             }
             val normalized = imported.map { p ->
-                p.copy(id = "preset_${currentTimeMillis()}_${ruleIdCounter++}")
+                p.copy(
+                    id = "preset_${currentTimeMillis()}_${ruleIdCounter++}",
+                    // Rules are edited by id, so ids from elsewhere must not repeat.
+                    rules = p.rules.map { it.withId("rule_${currentTimeMillis()}_${ruleIdCounter++}") },
+                )
             }
             _state.update {
                 it.copy(
@@ -533,19 +553,19 @@ class NameCraftController(
     }
 
     fun dismissBanner() {
-        _state.update { it.copy(statusBanner = null) }
+        _state.update { it.copy(statusBanner = null, bannerOffersUndo = false) }
     }
 
     fun copyText(text: String) {
         storage.copyToClipboard(text)
-        _state.update { it.copy(statusBanner = currentStrings().copiedToClipboard) }
+        showBanner(currentStrings().copiedToClipboard)
     }
 
     fun formatActivityLogText(): String {
         val entries = _state.value.activityLog
         return entries.joinToString("\n") { e ->
-            val date = DateFormatter.formatIsoDate(e.timestampMillis)
-            val time = DateFormatter.formatTimeOfDay(e.timestampMillis)
+            val date = DateFormatter.localIsoDate(e.timestampMillis)
+            val time = DateFormatter.localTimeOfDay(e.timestampMillis)
             "[$date $time] [${e.level}] ${e.sourceName} -> ${e.targetName}: ${e.message}"
         }
     }
@@ -557,130 +577,165 @@ class NameCraftController(
     fun executeRename() {
         val snapshot = _state.value
         if (!snapshot.canExecute) return
-
-        scope.launch {
-            val token = currentTimeMillis().toString()
-            _state.update {
-                it.copy(
-                    isExecuting = true,
-                    executionDone = 0,
-                    executionTotal = snapshot.summary.changedCount,
-                    statusBanner = null,
-                )
-            }
-            try {
-                val result = TwoPhaseRenameExecutor.execute(
-                    items = snapshot.previewItems,
-                    ops = fileSystem.renameOperations,
-                    rootLabel = snapshot.rootLabel ?: "",
-                    token = token,
-                    nowMillis = currentTimeMillis(),
-                    onProgress = { done, total ->
-                        _state.update { it.copy(executionDone = done, executionTotal = total) }
-                    },
-                )
-
-                val newUndoStack = if (result.undoBatch != null) {
-                    (listOf(result.undoBatch) + _state.value.undoStack).take(MAX_UNDO_BATCHES)
-                } else {
-                    _state.value.undoStack
-                }
-
-                val rootRef = snapshot.rootRef
-                val refreshedItems = if (rootRef != null && !fileSystem.info.isDemoSandbox) {
-                    fileSystem.scanRoot(rootRef, _state.value.includeSubfolders) {}
-                } else if (rootRef != null) {
-                    fileSystem.scanRoot(rootRef, _state.value.includeSubfolders) {}
-                } else {
-                    snapshot.allItems
-                }
-
-                _state.update {
-                    it.copy(
-                        isExecuting = false,
-                        allItems = refreshedItems,
-                        undoStack = newUndoStack,
-                        activityLog = result.logs + it.activityLog,
-                        statusBanner = currentStrings().executionDone(result.succeeded, result.failed, result.skipped),
-                    )
-                }
-                persistUndoHistory()
-                schedulePreview(immediate = true)
-            } catch (e: Throwable) {
-                val errEntry = ActivityLogEntry(
-                    id = "${currentTimeMillis()}_fatal",
-                    timestampMillis = currentTimeMillis(),
-                    level = LogLevel.ERROR,
-                    sourceName = snapshot.rootLabel ?: "",
-                    targetName = "",
-                    message = e.message ?: "Execution error",
-                )
-                _state.update {
-                    it.copy(
-                        isExecuting = false,
-                        activityLog = listOf(errEntry) + it.activityLog,
-                        statusBanner = e.message ?: "Execution error",
+        if (snapshot.isPreviewStale) {
+            // Only ever apply what the user has seen.
+            showBanner(currentStrings().previewUpdating)
+            return
+        }
+        launchBatch(total = snapshot.summary.changedCount, fallbackError = "Execution error") { journal, onProgress ->
+            val result = TwoPhaseRenameExecutor.execute(
+                items = snapshot.previewItems,
+                ops = fileSystem.renameOperations,
+                rootLabel = snapshot.rootLabel ?: "",
+                token = newToken(),
+                nowMillis = currentTimeMillis(),
+                journal = journal,
+                onProgress = onProgress,
+            )
+            val done = result.undoBatch
+            if (done != null) {
+                _state.update { state ->
+                    state.copy(
+                        undoStack = (listOf(done) + state.undoStack).take(MAX_UNDO_BATCHES),
+                        selectionRefs = state.selectionRefs?.let { RefRemapper.forward(it, done.mappings) },
+                        rulesApplied = true,
                     )
                 }
             }
+            recordResult(
+                result = result,
+                message = currentStrings().executionDone(result.succeeded, result.failed, result.skipped),
+                offersUndo = done != null,
+            )
         }
     }
 
     fun undoLastBatch() {
-        val batch = _state.value.undoStack.firstOrNull() ?: return
-        if (_state.value.isExecuting) return
-
-        scope.launch {
-            val token = currentTimeMillis().toString()
-            _state.update {
-                it.copy(
-                    isExecuting = true,
-                    executionDone = 0,
-                    executionTotal = batch.mappings.size,
-                    statusBanner = null,
-                )
-            }
-            try {
-                val result = TwoPhaseRenameExecutor.undo(
-                    batch = batch,
-                    ops = fileSystem.renameOperations,
-                    token = token,
-                    nowMillis = currentTimeMillis(),
-                    onProgress = { done, total ->
-                        _state.update { it.copy(executionDone = done, executionTotal = total) }
+        val snapshot = _state.value
+        val batch = snapshot.undoStack.firstOrNull() ?: return
+        if (snapshot.isScanning) return
+        launchBatch(total = batch.mappings.size, fallbackError = "Undo failed") { journal, onProgress ->
+            val result = TwoPhaseRenameExecutor.undo(
+                batch = batch,
+                ops = fileSystem.renameOperations,
+                token = newToken(),
+                nowMillis = currentTimeMillis(),
+                journal = journal,
+                onProgress = onProgress,
+            )
+            val remaining = result.undoBatch
+            _state.update { state ->
+                state.copy(
+                    undoStack = state.undoStack.mapNotNull { if (it.id == batch.id) remaining else it },
+                    selectionRefs = state.selectionRefs?.let { refs ->
+                        val original = RefRemapper.backward(refs, batch.mappings)
+                        if (remaining == null) original else RefRemapper.forward(original, remaining.mappings)
                     },
+                    rulesApplied = false,
                 )
-                val remainingUndo = _state.value.undoStack.drop(1)
-                val rootRef = _state.value.rootRef
-                val refreshedItems = if (rootRef != null) {
-                    fileSystem.scanRoot(rootRef, _state.value.includeSubfolders) {}
-                } else {
-                    _state.value.allItems
-                }
-                _state.update {
-                    it.copy(
-                        isExecuting = false,
-                        allItems = refreshedItems,
-                        undoStack = remainingUndo,
-                        activityLog = result.logs + it.activityLog,
-                        statusBanner = currentStrings().undoDone(result.succeeded, result.failed, result.skipped),
-                    )
-                }
-                persistUndoHistory()
-                schedulePreview(immediate = true)
-            } catch (e: Throwable) {
-                _state.update {
-                    it.copy(
-                        isExecuting = false,
-                        statusBanner = e.message ?: "Undo failed",
-                    )
-                }
             }
+            recordResult(
+                result = result,
+                message = currentStrings().undoDone(result.succeeded, result.failed, result.skipped),
+                offersUndo = false,
+            )
         }
+    }
+
+    private fun newToken() = "${currentTimeMillis()}_${ruleIdCounter++}"
+
+    private fun recordResult(result: ExecutionResult, message: String, offersUndo: Boolean) {
+        _state.update { it.copy(activityLog = (result.logs + it.activityLog).take(MAX_LOG_ENTRIES)) }
+        showBanner(message, offersUndo)
+    }
+
+    /**
+     * Runs a journaled batch that cannot be cancelled halfway. The journal is only dropped once
+     * the undo history that replaces it is stored.
+     */
+    private fun launchBatch(
+        total: Int,
+        fallbackError: String,
+        run: suspend (RenameJournal, onProgress: (Int, Int) -> Unit) -> Unit,
+    ) {
+        // Claimed before launching, so a double click cannot start two batches.
+        var claimed = false
+        _state.update {
+            claimed = !it.isExecuting
+            if (it.isExecuting) it
+            else it.copy(isExecuting = true, executionDone = 0, executionTotal = total, statusBanner = null)
+        }
+        if (!claimed) return
+
+        scope.launch(NonCancellable + Dispatchers.Default) {
+            var log: AppendLog? = null
+            try {
+                recoverInterruptedBatch()
+                log = storage.openLog(KEY_JOURNAL)
+                run(log?.let(::LogRenameJournal) ?: RenameJournal.None) { done, all ->
+                    _state.update { it.copy(executionDone = done, executionTotal = all) }
+                }
+                if (persistUndoHistory()) log?.discard() else log?.close()
+                log = null
+            } catch (e: Throwable) {
+                runCatching { log?.close() }
+                val message = e.message ?: fallbackError
+                val entry = ActivityLogEntry(
+                    id = "${newToken()}_fatal",
+                    timestampMillis = currentTimeMillis(),
+                    level = LogLevel.ERROR,
+                    sourceName = _state.value.rootLabel ?: "",
+                    targetName = "",
+                    message = message,
+                )
+                _state.update { it.copy(activityLog = listOf(entry) + it.activityLog) }
+                showBanner(message)
+                recoverInterruptedBatch()
+            }
+
+            try {
+                val source = rescanCurrentSource()
+                _state.update {
+                    it.copy(
+                        isExecuting = false,
+                        isPreviewStale = true,
+                        allItems = source?.items?.distinctBy(FileItem::id) ?: it.allItems,
+                        occupiedNames = source?.occupiedNames ?: it.occupiedNames,
+                    )
+                }
+            } catch (e: Throwable) {
+                _state.update { it.copy(isExecuting = false, isPreviewStale = true) }
+                showBanner(e.message ?: "Rescan failed", offersUndo = _state.value.bannerOffersUndo)
+            }
+            // Back to the UI scope, which owns the preview job.
+            scope.launch { schedulePreview(immediate = true) }
+        }
+    }
+
+    /**
+     * If an earlier run died halfway, offers what it had done so far as an undoable batch. Files
+     * are left alone until the user decides, since their drive may not even be connected.
+     */
+    private suspend fun recoverInterruptedBatch() {
+        val lines = storage.readLeftoverLog(KEY_JOURNAL) ?: return
+        val batch = JournalRecovery.recover(lines, fileSystem.renameOperations)
+        if (batch != null) {
+            _state.update { state ->
+                state.copy(
+                    undoStack = (listOf(batch) + state.undoStack.filterNot { it.id == batch.id })
+                        .take(MAX_UNDO_BATCHES),
+                    statusBanner = currentStrings().interruptedBatch(batch.mappings.size),
+                    bannerOffersUndo = true,
+                )
+            }
+            if (!persistUndoHistory()) return
+        }
+        storage.deleteLeftoverLog(KEY_JOURNAL)
     }
 
     private fun schedulePreview(immediate: Boolean = false) {
         previewJob?.cancel()
+        _state.update { it.copy(isPreviewStale = true) }
         previewJob = scope.launch {
             if (!immediate) {
                 delay(PREVIEW_DEBOUNCE_MS)
@@ -689,16 +744,20 @@ class NameCraftController(
             val output = withContext(Dispatchers.Default) {
                 PreviewPipeline.compute(
                     allItems = snap.allItems,
-                    rules = snap.activeRules,
+                    rules = if (snap.rulesApplied) emptyList() else snap.activeRules,
                     includeHidden = snap.includeHidden,
                     target = snap.target,
                     filterQuery = snap.filterQuery,
+                    occupiedNames = snap.occupiedNames,
+                    checkCancelled = { ensureActive() },
                 )
             }
             _state.update {
                 it.copy(
                     previewItems = output.allItems,
                     summary = output.summary,
+                    isPreviewStale = false,
+                    issuesOnly = it.issuesOnly && (output.summary.blockingCount > 0 || output.summary.warningCount > 0),
                 )
             }
         }
@@ -707,7 +766,10 @@ class NameCraftController(
     companion object {
         private const val KEY_SETTINGS = "settings"
         private const val KEY_PRESETS = "presets"
+        private const val KEY_PRESETS_BACKUP = "presets_unreadable"
         private const val KEY_UNDO = "undo_history"
+        private const val KEY_JOURNAL = "rename_journal"
+        private const val MAX_LOG_ENTRIES = 5_000
         private const val MAX_UNDO_BATCHES = 20
         private const val PREVIEW_DEBOUNCE_MS = 45L
     }

@@ -138,6 +138,21 @@ data class AppStrings(
     val statusReadyCompact: String,
     val executionDone: (Int, Int, Int) -> String,
     val undoDone: (Int, Int, Int) -> String,
+    val previewUpdating: String,
+    val interruptedBatch: (Int) -> String,
+    val rulesAppliedHint: String,
+    val rulesAppliedHintCompact: String,
+    val applyAgain: String,
+    val showIssuesOnly: String,
+    val showAllItems: String,
+    val dropOverlay: String,
+    val emptyDropHint: String,
+    val noItemsTitle: String,
+    val noItemsSubtitle: String,
+    val themeName: String,
+    val presetDeleteTitle: (String) -> String,
+    val presetDeleteBody: String,
+    val executingFooter: String,
 )
 
 val EnglishStrings = AppStrings(
@@ -152,7 +167,7 @@ val EnglishStrings = AppStrings(
     dropHint = "Drop files or folders here",
     includeSubfolders = "Subfolders",
     includeHidden = "Hidden",
-    changedOnly = "Changed",
+    changedOnly = "Changed only",
     filterPlaceholder = "Filter (keyword, *.jpg, .png)",
     targetFiles = "Files",
     targetFolders = "Folders",
@@ -237,10 +252,10 @@ val EnglishStrings = AppStrings(
     previewEmptyTitle = "Ready to preview",
     previewEmptySubtitle = "Open a folder or add files to inspect live rename changes before touching disk.",
     noChangesTitle = "No matching changes",
-    noChangesSubtitle = "Adjust your rules or turn off 'Changed' to view every item in scope.",
+    noChangesSubtitle = "Adjust your rules or turn off 'Changed only' to view every item in scope.",
     scanningLabel = { "Scanning… $it found" },
     executingLabel = { done, total -> "Renaming… $done / $total" },
-    summaryTotal = { "$it" },
+    summaryTotal = { if (it == 1) "1 item" else "$it items" },
     summaryChanged = { "$it changed" },
     summaryConflicts = { "$it conflict" + if (it == 1) "" else "s" },
     summaryWarnings = { "$it warning" + if (it == 1) "" else "s" },
@@ -269,16 +284,31 @@ val EnglishStrings = AppStrings(
     statusReady = "Preview only — disk unchanged until Rename",
     statusReadyCompact = "Preview only",
     executionDone = { ok, fail, _ ->
-        if (fail == 0) "Renamed $ok items"
-        else "Renamed $ok items, $fail failed"
+        val items = if (ok == 1) "1 item" else "$ok items"
+        if (fail == 0) "Renamed $items" else "Renamed $items, $fail failed. See the activity log."
     },
     undoDone = { ok, fail, skip ->
         buildString {
-            append("Restored $ok items")
+            append(if (ok == 1) "Restored 1 item" else "Restored $ok items")
             if (skip > 0) append(", skipped $skip missing")
             if (fail > 0) append(", $fail failed")
         }
     },
+    previewUpdating = "Preview was still updating. Check it and try again.",
+    interruptedBatch = { "The last rename was interrupted. $it item" + (if (it == 1) "" else "s") + " can be restored." },
+    rulesAppliedHint = "Done. Change a rule or load other files to continue",
+    rulesAppliedHintCompact = "Done",
+    applyAgain = "Apply again",
+    showIssuesOnly = "Show issues",
+    showAllItems = "Show all",
+    dropOverlay = "Drop to load",
+    emptyDropHint = "or drop files and folders anywhere in this window",
+    noItemsTitle = "Nothing here to rename",
+    noItemsSubtitle = "No items match the current filter and scope.",
+    themeName = "Theme",
+    presetDeleteTitle = { "Delete preset \"$it\"?" },
+    presetDeleteBody = "Your files are not affected. This cannot be undone.",
+    executingFooter = "Renaming. Keep the app open",
 )
 
 val LocalAppStrings = staticCompositionLocalOf { EnglishStrings }

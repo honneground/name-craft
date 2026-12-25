@@ -23,14 +23,19 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - **Presets**: Save, load, rename, delete, and import/export rule pipelines as JSON.
 - **Real-Time Diff Preview & Validation**
   - Side-by-side `Current name → New name` with character-level insertion and deletion highlights.
-  - `Changed only` toggle to focus strictly on modified entries.
-  - Blocks execution automatically on duplicate target names, collisions with unselected siblings, empty names, illegal characters, trailing dots/spaces, and Windows reserved names (`CON`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`).
+  - `Changed only` toggle to focus strictly on modified entries, and one click to show only items with issues.
+  - Blocks execution automatically on duplicate target names, collisions with unselected siblings, empty or overlong names, illegal characters, trailing dots/spaces, and Windows reserved names (`CON`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`).
   - Non-blocking warnings for long paths and extension changes.
 - **Safe Two-Phase Rename & Undo**
-  - Executes renames in two phases (unique temporary name → target name) inside each directory, handling mutual swaps (`a.jpg ↔ b.jpg`) and case-only renames (`Photo.JPG → photo.jpg`) safely.
+  - Never replaces an existing file, even one that appeared after the preview was made.
+  - Mutual swaps (`a.jpg ↔ b.jpg`) and case-only renames (`Photo.JPG → photo.jpg`) go through a unique temporary name; everything else is renamed directly.
+  - Journals each step on desktop and Android. If the app is killed halfway, the next start offers to restore the original names.
+  - Closing the desktop window during a rename waits for the batch to finish.
+  - Rules rest after a rename until you change them or press **Apply again**, so a double click cannot add the same prefix twice.
   - Processes directories deepest-first when renaming and shallowest-first when rolling back.
-  - Automatically stores recent `{ oldRef, newRef }` mappings for one-click **Undo**, skipping items moved or deleted externally.
+  - Automatically stores recent `{ oldRef, newRef }` mappings for one-click **Undo**, skipping items moved or deleted externally. Items that could not be restored can be retried.
   - Detailed **Activity Log** with one-click copy.
+- **Keyboard Shortcuts (Desktop)**: `Ctrl+O` open folder, `Ctrl+Enter` rename, `Ctrl+Shift+Z` undo the last rename (`⌘` on macOS).
 - **Scope Control**
   - Recursive **Subfolders** scanning with progress reporting and cancellation.
   - **Hidden** file toggle (off by default).

@@ -2,10 +2,24 @@ package com.namecraft.platform
 
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
+import java.io.Closeable
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.util.TimeZone
 
-class DesktopStorage : PlatformStorage {
+class DesktopStorage(configDirOverride: File? = null) : PlatformStorage {
     private val configDir: File by lazy {
+        configDirOverride?.apply { mkdirs() } ?: defaultConfigDir()
+    }
+
+    private fun defaultConfigDir(): File {
         val os = (System.getProperty("os.name") ?: "").lowercase()
         val home = System.getProperty("user.home") ?: "."
         val dir = when {
@@ -21,7 +35,7 @@ class DesktopStorage : PlatformStorage {
                 else File(home, ".config/name-craft")
             }
         }
-        dir.apply { mkdirs() }
+        return dir.apply { mkdirs() }
     }
 
     override fun readText(key: String): String? {
@@ -33,18 +47,87 @@ class DesktopStorage : PlatformStorage {
         }
     }
 
-    override fun writeText(key: String, value: String) {
-        try {
+    @Synchronized
+    override fun writeText(key: String, value: String): Boolean {
+        return try {
             configDir.mkdirs()
-            val target = File(configDir, "$key.json")
-            val tmp = File(configDir, "$key.json.tmp")
-            tmp.writeText(value, Charsets.UTF_8)
-            if (!tmp.renameTo(target)) {
-                target.writeText(value, Charsets.UTF_8)
-                tmp.delete()
+            val target = File(configDir, "$key.json").toPath()
+            val tmp = File(configDir, "$key.json.tmp").toPath()
+            Files.writeString(tmp, value)
+            try {
+                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
             }
+            true
         } catch (_: Throwable) {
-            // Non-fatal persistence failure.
+            false
+        }
+    }
+
+    override fun openLog(key: String): AppendLog? {
+        val lock = try {
+            lockLog(key)
+        } catch (_: IOException) {
+            return null
+        } ?: throw LogBusyException()
+        return try {
+            FileAppendLog(logFile(key), lock)
+        } catch (_: IOException) {
+            lock.close()
+            null
+        }
+    }
+
+    override fun readLeftoverLog(key: String): List<String>? = ifUnused(key) { file ->
+        if (file.isFile) file.readLines(Charsets.UTF_8) else null
+    }
+
+    override fun deleteLeftoverLog(key: String) {
+        ifUnused(key) { it.delete() }
+    }
+
+    private fun logFile(key: String) = File(configDir, "$key.log")
+
+    private fun <T> ifUnused(key: String, block: (File) -> T): T? = try {
+        lockLog(key)?.use { block(logFile(key)) }
+    } catch (_: IOException) {
+        null
+    }
+
+    /** The operating system drops this lock when the process dies, so it cannot get stuck. */
+    private fun lockLog(key: String): Closeable? {
+        val channel = FileChannel.open(
+            File(configDir, "$key.lock").toPath(),
+            StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE,
+        )
+        val lock = try {
+            channel.tryLock()
+        } catch (_: OverlappingFileLockException) {
+            null
+        }
+        if (lock == null) {
+            channel.close()
+            return null
+        }
+        return channel
+    }
+
+    private class FileAppendLog(private val file: File, private val lock: Closeable) : AppendLog {
+        private val out = FileOutputStream(file)
+
+        override fun append(line: String) = out.write((line + "\n").toByteArray(Charsets.UTF_8))
+
+        override fun close() {
+            out.close()
+            lock.close()
+        }
+
+        override fun discard() {
+            out.close()
+            file.delete()
+            lock.close()
         }
     }
 
@@ -61,3 +144,4 @@ class DesktopStorage : PlatformStorage {
 actual fun createPlatformFileSystem(): PlatformFileSystem = DesktopFileSystem()
 actual fun createPlatformStorage(): PlatformStorage = DesktopStorage()
 actual fun currentTimeMillis(): Long = System.currentTimeMillis()
+actual fun utcOffsetMillis(epochMillis: Long): Long = TimeZone.getDefault().getOffset(epochMillis).toLong()

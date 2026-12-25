@@ -1,11 +1,21 @@
 package com.namecraft.engine
 
+import com.namecraft.platform.utcOffsetMillis
+
 /**
- * Pure Kotlin UTC date formatter (`YYYY-MM-DD`) based on Howard Hinnant's
+ * Pure Kotlin date formatter (`YYYY-MM-DD`) based on Howard Hinnant's
  * civil-from-days algorithm, avoiding JVM-only date APIs in `commonMain`.
+ *
+ * The `format` functions work in UTC; the `local` ones match what the system's file manager shows.
  */
 object DateFormatter {
     private const val MILLIS_PER_DAY = 86_400_000L
+
+    fun localIsoDate(epochMillis: Long): String =
+        if (epochMillis <= 0L) "" else formatIsoDate(epochMillis + utcOffsetMillis(epochMillis))
+
+    fun localTimeOfDay(epochMillis: Long): String =
+        if (epochMillis <= 0L) "" else formatTimeOfDay(epochMillis + utcOffsetMillis(epochMillis))
 
     fun formatIsoDate(epochMillis: Long): String {
         if (epochMillis <= 0L) return ""

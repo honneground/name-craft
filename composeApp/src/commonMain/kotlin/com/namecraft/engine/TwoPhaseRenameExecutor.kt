@@ -6,8 +6,14 @@ import com.namecraft.model.LogLevel
 import com.namecraft.model.PreviewItem
 import com.namecraft.model.RenameMapping
 import com.namecraft.model.UndoBatch
+import com.namecraft.model.joinName
+import com.namecraft.model.splitName
 
 interface RenameOperations {
+    /**
+     * Renames an entry within its folder and returns its new ref. Must fail, leaving both entries
+     * untouched, when another entry already has [newName]. The executor's safety depends on it.
+     */
     suspend fun rename(itemRef: String, newName: String): Result<String>
     suspend fun exists(itemRef: String): Boolean
     suspend fun resolveChildRef(parentRef: String, name: String): String?
@@ -15,18 +21,35 @@ interface RenameOperations {
 }
 
 /**
- * Safe two-phase rename engine.
+ * Safe batch rename engine.
  *
- * Phase 1 moves every changed entry inside a parent directory to a unique temporary name.
- * Phase 2 moves each staged entry to its target name.
- *
- * This handles cyclic swaps (`a.jpg <-> b.jpg`) and case-only renames (`Foo.jpg -> foo.jpg`)
- * safely across case-insensitive filesystems such as Windows NTFS and macOS APFS.
+ * Within a folder, an entry is renamed directly as soon as its target name is free, so a shifted
+ * sequence (`1 -> 2 -> 3`) runs from its tail. What is left are true cycles (`a.jpg <-> b.jpg`) and
+ * case-only renames (`Foo.jpg -> foo.jpg`): those go through a unique temporary name.
  *
  * Forward batches process deepest directories first so children rename cleanly before parents.
  * Undo batches process shallowest directories first so renamed parents are restored before children.
+ *
+ * Every step is journaled before it runs, and an entry that can reach neither its new nor its
+ * original name is kept in the undo batch under the name it actually has.
  */
 object TwoPhaseRenameExecutor {
+    private const val MAX_SALVAGE_ATTEMPTS = 20
+
+    private class Move(
+        val entry: Int,
+        val ref: String,
+        val fromName: String,
+        val toName: String,
+        val isDirectory: Boolean,
+    )
+
+    private sealed interface Outcome {
+        class Done(val ref: String) : Outcome
+
+        /** [ref] and [name] are where the entry is now; same as before unless it was displaced. */
+        class Failed(val reason: String, val ref: String, val name: String) : Outcome
+    }
 
     suspend fun execute(
         items: List<PreviewItem>,
@@ -34,6 +57,7 @@ object TwoPhaseRenameExecutor {
         rootLabel: String,
         token: String,
         nowMillis: Long,
+        journal: RenameJournal = RenameJournal.None,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): ExecutionResult {
         val changed = items.filter { it.isChanged && !it.hasBlockingIssue }
@@ -48,255 +72,272 @@ object TwoPhaseRenameExecutor {
             )
         }
 
-        val logs = mutableListOf<ActivityLogEntry>()
+        val batch = UndoBatch(
+            id = "undo_$token",
+            timestampMillis = nowMillis,
+            rootLabel = rootLabel,
+            // Until an entry moves, its current location is its original one.
+            mappings = changed.map {
+                RenameMapping(
+                    oldRef = it.item.platformRef,
+                    newRef = it.item.platformRef,
+                    oldName = it.item.name,
+                    newName = it.item.name,
+                    parentRef = it.item.parentRef,
+                    depth = it.item.depth,
+                    isDirectory = it.item.isDirectory,
+                )
+            },
+        )
+        journal.begin(batch)
+
+        val runner = Runner(ops, journal, tempPrefix = "__nc_tmp_$token")
+        val logs = LogCollector(token, nowMillis)
         val mappings = mutableListOf<RenameMapping>()
         var succeeded = 0
         var failed = 0
-        var processed = 0
-        var tempSeq = 0
-        val total = changed.size
 
-        // Group by parent, deepest first so renaming a parent directory never breaks child refs.
-        val groups = changed
-            .groupBy { it.item.parentRef }
-            .entries
-            .sortedByDescending { entry -> entry.value.maxOf { it.item.depth } }
+        // Deepest first so renaming a parent directory never breaks child refs.
+        val groups = changed.indices
+            .groupBy { changed[it].item.parentRef }
+            .values
+            .sortedByDescending { group -> group.maxOf { changed[it].item.depth } }
 
-        for ((parentRef, group) in groups) {
-            data class Staged(
-                val preview: PreviewItem,
-                val tempName: String,
-                val tempRef: String,
-            )
-
-            val stagedList = ArrayList<Staged>(group.size)
-
-            // Phase 1: move each item to a unique temporary name.
-            for (preview in group) {
-                val tempName = "__nc_tmp_${token}_${tempSeq++}"
-                val result = ops.rename(preview.item.platformRef, tempName)
-                result.fold(
-                    onSuccess = { tempRef ->
-                        stagedList += Staged(preview, tempName, tempRef)
-                    },
-                    onFailure = { error ->
-                        failed++
-                        processed++
-                        logs += ActivityLogEntry(
-                            id = "${nowMillis}_p1_${processed}",
-                            timestampMillis = nowMillis,
-                            level = LogLevel.ERROR,
-                            sourceName = preview.item.name,
-                            targetName = preview.newName,
-                            message = "Stage failed: ${error.message ?: error::class.simpleName}",
-                        )
-                        onProgress(processed, total)
-                    },
-                )
+        for (group in groups) {
+            val moves = group.map { i ->
+                val preview = changed[i]
+                Move(i, preview.item.platformRef, preview.item.name, preview.newName, preview.item.isDirectory)
             }
-
-            // Phase 2: move each staged item to its final target name.
-            for (staged in stagedList) {
-                val preview = staged.preview
-                val result = ops.rename(staged.tempRef, preview.newName)
-                result.fold(
-                    onSuccess = { finalRef ->
+            runner.run(moves) { move, outcome ->
+                when (outcome) {
+                    is Outcome.Done -> {
                         succeeded++
-                        processed++
-                        mappings += RenameMapping(
-                            oldRef = preview.item.platformRef,
-                            newRef = finalRef,
-                            oldName = preview.item.name,
-                            newName = preview.newName,
-                            parentRef = parentRef,
-                            depth = preview.item.depth,
-                            isDirectory = preview.item.isDirectory,
-                        )
-                        logs += ActivityLogEntry(
-                            id = "${nowMillis}_ok_${processed}",
-                            timestampMillis = nowMillis,
-                            level = LogLevel.SUCCESS,
-                            sourceName = preview.item.name,
-                            targetName = preview.newName,
-                            message = "Renamed successfully",
-                        )
-                    },
-                    onFailure = { error ->
+                        mappings += batch.mappings[move.entry].copy(newRef = outcome.ref, newName = move.toName)
+                        logs.add(LogLevel.SUCCESS, move.fromName, move.toName, "Renamed successfully")
+                    }
+                    is Outcome.Failed -> {
                         failed++
-                        processed++
-                        // Attempt immediate rollback to original name.
-                        val rollback = ops.rename(staged.tempRef, preview.item.name)
-                        val rollbackNote = rollback.fold(
-                            onSuccess = { "reverted to original name" },
-                            onFailure = { "rollback also failed (temp name: ${staged.tempName})" },
-                        )
-                        logs += ActivityLogEntry(
-                            id = "${nowMillis}_p2_${processed}",
-                            timestampMillis = nowMillis,
-                            level = LogLevel.ERROR,
-                            sourceName = preview.item.name,
-                            targetName = preview.newName,
-                            message = "Rename failed: ${error.message ?: error::class.simpleName} ($rollbackNote)",
-                        )
-                    },
-                )
-                onProgress(processed, total)
+                        val displaced = outcome.name != move.fromName
+                        if (displaced) {
+                            mappings += batch.mappings[move.entry].copy(newRef = outcome.ref, newName = outcome.name)
+                        }
+                        val note = if (displaced) "now named '${outcome.name}', use Undo to restore" else "kept original name"
+                        logs.add(LogLevel.ERROR, move.fromName, move.toName, "Rename failed: ${outcome.reason} ($note)")
+                    }
+                }
+                onProgress(succeeded + failed, changed.size)
             }
-        }
-
-        val undoBatch = if (mappings.isNotEmpty()) {
-            UndoBatch(
-                id = "undo_${token}",
-                timestampMillis = nowMillis,
-                rootLabel = rootLabel,
-                mappings = mappings,
-            )
-        } else {
-            null
         }
 
         return ExecutionResult(
-            totalAttempted = total,
+            totalAttempted = changed.size,
             succeeded = succeeded,
             failed = failed,
             skipped = 0,
-            undoBatch = undoBatch,
-            logs = logs,
+            undoBatch = if (mappings.isEmpty()) null else batch.copy(mappings = mappings),
+            logs = logs.entries,
         )
     }
 
+    /**
+     * Restores original names. The returned [ExecutionResult.undoBatch] holds the entries that
+     * still need restoring, so a failed undo can be retried.
+     */
     suspend fun undo(
         batch: UndoBatch,
         ops: RenameOperations,
         token: String,
         nowMillis: Long,
+        journal: RenameJournal = RenameJournal.None,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): ExecutionResult {
-        val logs = mutableListOf<ActivityLogEntry>()
+        journal.begin(batch)
+
+        val runner = Runner(ops, journal, tempPrefix = "__nc_undo_$token")
+        val logs = LogCollector(token, nowMillis)
+        val total = batch.mappings.size
+        val remaining = mutableListOf<RenameMapping>()
+        val missing = mutableListOf<RenameMapping>()
         var succeeded = 0
         var failed = 0
-        var skipped = 0
-        var processed = 0
-        var tempSeq = 0
-        val total = batch.mappings.size
+        var directoryFailed = false
 
-        // Track renamed directory refs so child paths resolve cleanly after their parent is restored.
-        val restoredDirMap = HashMap<String, String>()
+        // Original directory ref -> where that directory is now, so children can be found even
+        // when their parent could not be restored.
+        val directoryRefs = HashMap<String, String>()
 
         // Shallowest first so parent folders are restored before their children.
-        val groups = batch.mappings
-            .groupBy { it.depth to it.parentRef }
+        val groups = batch.mappings.indices
+            .groupBy { batch.mappings[it].depth to batch.mappings[it].parentRef }
             .entries
             .sortedBy { it.key.first }
+            .map { it.value }
 
-        for ((_, mappings) in groups) {
-            data class Pending(
-                val mapping: RenameMapping,
-                val currentRef: String,
-            )
+        for (group in groups) {
+            val moves = mutableListOf<Move>()
+            for (i in group) {
+                val mapping = batch.mappings[i]
+                val currentRef = directoryRefs[mapping.parentRef]
+                    ?.let { ops.resolveChildRef(it, mapping.newName) }
+                    ?: mapping.newRef
 
-            val pendingList = mutableListOf<Pending>()
-            for (mapping in mappings) {
-                val resolvedParent = restoredDirMap[mapping.parentRef]
-                val candidateRef = if (resolvedParent != null) {
-                    ops.resolveChildRef(resolvedParent, mapping.newName) ?: mapping.newRef
+                if (ops.exists(currentRef)) {
+                    moves += Move(i, currentRef, mapping.newName, mapping.oldName, mapping.isDirectory)
                 } else {
-                    mapping.newRef
-                }
-
-                if (ops.exists(candidateRef)) {
-                    pendingList += Pending(mapping, candidateRef)
-                } else {
-                    skipped++
-                    processed++
-                    logs += ActivityLogEntry(
-                        id = "${nowMillis}_skip_${processed}",
-                        timestampMillis = nowMillis,
-                        level = LogLevel.WARNING,
-                        sourceName = mapping.newName,
-                        targetName = mapping.oldName,
-                        message = "Skipped: item was moved or deleted externally",
+                    missing += mapping
+                    logs.add(
+                        LogLevel.WARNING,
+                        mapping.newName,
+                        mapping.oldName,
+                        "Skipped: item was moved or deleted externally",
                     )
-                    onProgress(processed, total)
+                    onProgress(succeeded + failed + missing.size, total)
                 }
             }
 
-            data class Staged(
-                val pending: Pending,
-                val tempName: String,
-                val tempRef: String,
-            )
-
-            val stagedList = ArrayList<Staged>(pendingList.size)
-            for (pending in pendingList) {
-                val tempName = "__nc_undo_${token}_${tempSeq++}"
-                ops.rename(pending.currentRef, tempName).fold(
-                    onSuccess = { tempRef ->
-                        stagedList += Staged(pending, tempName, tempRef)
-                    },
-                    onFailure = { error ->
-                        failed++
-                        processed++
-                        logs += ActivityLogEntry(
-                            id = "${nowMillis}_u1_${processed}",
-                            timestampMillis = nowMillis,
-                            level = LogLevel.ERROR,
-                            sourceName = pending.mapping.newName,
-                            targetName = pending.mapping.oldName,
-                            message = "Undo stage failed: ${error.message ?: error::class.simpleName}",
-                        )
-                        onProgress(processed, total)
-                    },
-                )
-            }
-
-            for (staged in stagedList) {
-                val mapping = staged.pending.mapping
-                ops.rename(staged.tempRef, mapping.oldName).fold(
-                    onSuccess = { restoredRef ->
+            runner.run(moves) { move, outcome ->
+                val mapping = batch.mappings[move.entry]
+                when (outcome) {
+                    is Outcome.Done -> {
                         succeeded++
-                        processed++
-                        if (mapping.isDirectory) {
-                            restoredDirMap[mapping.newRef] = restoredRef
-                        }
-                        logs += ActivityLogEntry(
-                            id = "${nowMillis}_uok_${processed}",
-                            timestampMillis = nowMillis,
-                            level = LogLevel.SUCCESS,
-                            sourceName = mapping.newName,
-                            targetName = mapping.oldName,
-                            message = "Restored original name",
-                        )
-                    },
-                    onFailure = { error ->
+                        if (mapping.isDirectory) directoryRefs[mapping.oldRef] = outcome.ref
+                        logs.add(LogLevel.SUCCESS, move.fromName, move.toName, "Restored original name")
+                    }
+                    is Outcome.Failed -> {
                         failed++
-                        processed++
-                        val revert = ops.rename(staged.tempRef, mapping.newName)
-                        val note = revert.fold(
-                            onSuccess = { "left as current name" },
-                            onFailure = { "temp name: ${staged.tempName}" },
+                        remaining += mapping.copy(newRef = outcome.ref, newName = outcome.name)
+                        if (mapping.isDirectory) {
+                            directoryFailed = true
+                            directoryRefs[mapping.oldRef] = outcome.ref
+                        }
+                        logs.add(
+                            LogLevel.ERROR,
+                            move.fromName,
+                            move.toName,
+                            "Undo failed: ${outcome.reason} (still named '${outcome.name}')",
                         )
-                        logs += ActivityLogEntry(
-                            id = "${nowMillis}_u2_${processed}",
-                            timestampMillis = nowMillis,
-                            level = LogLevel.ERROR,
-                            sourceName = mapping.newName,
-                            targetName = mapping.oldName,
-                            message = "Undo failed: ${error.message ?: error::class.simpleName} ($note)",
-                        )
-                    },
-                )
-                onProgress(processed, total)
+                    }
+                }
+                onProgress(succeeded + failed + missing.size, total)
             }
         }
+
+        // Items below a folder that could not be restored look missing but are only unreachable.
+        if (directoryFailed) remaining += missing
 
         return ExecutionResult(
             totalAttempted = total,
             succeeded = succeeded,
             failed = failed,
-            skipped = skipped,
-            undoBatch = null,
-            logs = logs,
+            skipped = missing.size,
+            undoBatch = if (remaining.isEmpty()) null else batch.copy(mappings = remaining),
+            logs = logs.entries,
         )
+    }
+
+    private class LogCollector(private val token: String, private val nowMillis: Long) {
+        val entries = mutableListOf<ActivityLogEntry>()
+
+        fun add(level: LogLevel, source: String, target: String, message: String) {
+            entries += ActivityLogEntry(
+                id = "${token}_${entries.size}",
+                timestampMillis = nowMillis,
+                level = level,
+                sourceName = source,
+                targetName = target,
+                message = message,
+            )
+        }
+    }
+
+    /** Renames the entries of one folder at a time. */
+    private class Runner(
+        private val ops: RenameOperations,
+        private val journal: RenameJournal,
+        private val tempPrefix: String,
+    ) {
+        private var tempSeq = 0
+
+        suspend fun run(moves: List<Move>, onOutcome: (Move, Outcome) -> Unit) {
+            // Names are compared case-insensitively because Windows and macOS do.
+            val holders = HashMap<String, Int>()
+            for (move in moves) holders[key(move.fromName)] = (holders[key(move.fromName)] ?: 0) + 1
+
+            val ready = ArrayDeque<Move>()
+            val waiting = LinkedHashMap<String, MutableList<Move>>()
+            for (move in moves) {
+                val target = key(move.toName)
+                if (target in holders) waiting.getOrPut(target) { mutableListOf() } += move else ready += move
+            }
+
+            while (ready.isNotEmpty()) {
+                val move = ready.removeFirst()
+                val outcome = step(move.entry, move.ref, move.toName).fold(
+                    onSuccess = { Outcome.Done(it) },
+                    onFailure = { Outcome.Failed(describe(it), move.ref, move.fromName) },
+                )
+                onOutcome(move, outcome)
+
+                // Also release waiters when this one failed: their rename then fails cleanly on the
+                // occupied name instead of being staged for nothing.
+                val source = key(move.fromName)
+                val left = (holders[source] ?: 1) - 1
+                if (left > 0) {
+                    holders[source] = left
+                } else {
+                    holders.remove(source)
+                    waiting.remove(source)?.let { ready.addAll(it) }
+                }
+            }
+
+            runThroughTemporaryNames(waiting.values.flatten(), onOutcome)
+        }
+
+        private suspend fun runThroughTemporaryNames(moves: List<Move>, onOutcome: (Move, Outcome) -> Unit) {
+            class Staged(val move: Move, val tempName: String, val tempRef: String)
+
+            val staged = ArrayList<Staged>(moves.size)
+            for (move in moves) {
+                val tempName = "${tempPrefix}_${tempSeq++}"
+                step(move.entry, move.ref, tempName).fold(
+                    onSuccess = { staged += Staged(move, tempName, it) },
+                    onFailure = { onOutcome(move, Outcome.Failed(describe(it), move.ref, move.fromName)) },
+                )
+            }
+
+            for (item in staged) {
+                val result = step(item.move.entry, item.tempRef, item.move.toName)
+                val outcome = result.fold(
+                    onSuccess = { Outcome.Done(it) },
+                    onFailure = { putBack(item.move, item.tempRef, item.tempName, describe(it)) },
+                )
+                onOutcome(item.move, outcome)
+            }
+        }
+
+        /** Returns a staged entry to its original name, or to a recognizable one if that is taken. */
+        private suspend fun putBack(move: Move, tempRef: String, tempName: String, reason: String): Outcome {
+            step(move.entry, tempRef, move.fromName).onSuccess {
+                return Outcome.Failed(reason, it, move.fromName)
+            }
+            val (stem, extension) = splitName(move.fromName, move.isDirectory)
+            for (n in 1..MAX_SALVAGE_ATTEMPTS) {
+                val name = joinName(if (n == 1) "$stem (restored)" else "$stem (restored $n)", extension)
+                step(move.entry, tempRef, name).onSuccess {
+                    return Outcome.Failed(reason, it, name)
+                }
+            }
+            return Outcome.Failed(reason, tempRef, tempName)
+        }
+
+        private suspend fun step(entry: Int, ref: String, toName: String): Result<String> {
+            journal.attempt(entry, toName)
+            return ops.rename(ref, toName)
+                .onSuccess { journal.moved(entry, toName, it) }
+                .onFailure { journal.notMoved(entry) }
+        }
+
+        private fun key(name: String) = name.lowercase()
+        private fun describe(error: Throwable) = error.message ?: error::class.simpleName ?: "unknown error"
     }
 }

@@ -22,6 +22,10 @@ data class PickedSource(
     val rootRef: String,
     val label: String,
     val items: List<FileItem>,
+    /** Set when the user picked individual items rather than a whole folder. */
+    val selectionRefs: List<String>? = null,
+    /** Names per parentRef that exist on disk but are not part of [items]. */
+    val occupiedNames: Map<String, Set<String>> = emptyMap(),
 )
 
 interface PlatformFileSystem {
@@ -44,15 +48,49 @@ interface PlatformFileSystem {
         onProgress: (scannedCount: Int) -> Unit,
     ): List<FileItem>
 
+    /** Re-reads individually picked items. Never widens the scope to their parent folder. */
+    suspend fun scanSelection(
+        refs: List<String>,
+        includeSubfolders: Boolean,
+        onProgress: (scannedCount: Int) -> Unit,
+    ): PickedSource?
+
     suspend fun resetDemo(): PickedSource? = null
 }
 
+/** Append-only log that is exclusively owned by one running batch. */
+interface AppendLog {
+    /** Hands [line] to the operating system before returning, so it survives a process crash. */
+    fun append(line: String)
+
+    /** Releases ownership and keeps the content for recovery. */
+    fun close()
+
+    /** Releases ownership and deletes the content. */
+    fun discard()
+}
+
+class LogBusyException : Exception("Another Name Craft window is renaming files right now. Try again when it is done.")
+
 interface PlatformStorage {
     fun readText(key: String): String?
-    fun writeText(key: String, value: String)
+
+    /** Replaces the value atomically. Returns false when it could not be stored. */
+    fun writeText(key: String, value: String): Boolean
+
+    /** Starts an empty log. Returns null when unsupported or unavailable; throws [LogBusyException]. */
+    fun openLog(key: String): AppendLog? = null
+
+    /** Lines of a log left behind by a dead process; null when there is none or it is in use. */
+    fun readLeftoverLog(key: String): List<String>? = null
+    fun deleteLeftoverLog(key: String) = Unit
+
     fun copyToClipboard(text: String)
 }
 
 expect fun createPlatformFileSystem(): PlatformFileSystem
 expect fun createPlatformStorage(): PlatformStorage
 expect fun currentTimeMillis(): Long
+
+/** Local time minus UTC at [epochMillis], daylight saving included. */
+expect fun utcOffsetMillis(epochMillis: Long): Long

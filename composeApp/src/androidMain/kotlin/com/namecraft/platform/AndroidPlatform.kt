@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
+import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
 import com.namecraft.model.FileItem
 import kotlinx.coroutines.CompletableDeferred
@@ -13,6 +14,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
 object AndroidPlatformContext {
@@ -34,16 +39,29 @@ class AndroidRenameOperations(
             runCatching {
                 if (itemRef.startsWith("content://")) {
                     val uri = Uri.parse(itemRef)
+                    val originalName = displayNameOf(uri)
                     val renamedUri = DocumentsContract.renameDocument(
                         context.contentResolver,
                         uri,
                         newName,
                     ) ?: error("SAF provider returned null for '$newName'")
+                    // On a name clash providers do not fail, they pick a name like "photo (1).jpg".
+                    val actualName = runCatching { displayNameOf(renamedUri) }.getOrNull()
+                    if (actualName != null && actualName != newName) {
+                        if (originalName != null) {
+                            DocumentsContract.renameDocument(context.contentResolver, renamedUri, originalName)
+                        }
+                        error("'$newName' already exists or is not allowed here")
+                    }
                     renamedUri.toString()
                 } else {
                     val source = File(itemRef)
                     val parent = source.parentFile ?: error("Item has no parent: $itemRef")
                     val target = File(parent, newName)
+                    // renameTo silently replaces an existing file.
+                    if (target.exists() && !source.name.equals(newName, ignoreCase = true)) {
+                        error("'$newName' already exists")
+                    }
                     if (!source.renameTo(target)) {
                         error("Failed to rename '${source.name}' to '$newName'")
                     }
@@ -51,6 +69,14 @@ class AndroidRenameOperations(
                 }
             }
         }
+
+    private fun displayNameOf(uri: Uri): String? = context.contentResolver.query(
+        uri,
+        arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+        null,
+        null,
+        null,
+    )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 
     override suspend fun exists(itemRef: String): Boolean = withContext(Dispatchers.IO) {
         if (itemRef.startsWith("content://")) {
@@ -186,7 +212,19 @@ class AndroidFileSystemBridge(
         val deferred = CompletableDeferred<List<Uri>>()
         pendingFiles = deferred
         launchOpenFiles()
-        val uris = deferred.await()
+        return readDocuments(deferred.await(), onProgress)
+    }
+
+    override suspend fun scanSelection(
+        refs: List<String>,
+        includeSubfolders: Boolean,
+        onProgress: (scannedCount: Int) -> Unit,
+    ): PickedSource? = readDocuments(refs.map(Uri::parse), onProgress)
+
+    private suspend fun readDocuments(
+        uris: List<Uri>,
+        onProgress: (scannedCount: Int) -> Unit,
+    ): PickedSource? {
         if (uris.isEmpty()) return null
         val items = withContext(Dispatchers.IO) {
             val out = mutableListOf<FileItem>()
@@ -196,12 +234,13 @@ class AndroidFileSystemBridge(
                 if ((idx + 1) % 25 == 0) onProgress(out.size)
             }
             onProgress(out.size)
-            out
+            out.distinctBy { it.id }.sortedWith(NaturalOrder.fileItems)
         }
         return PickedSource(
             rootRef = uris.first().toString(),
             label = if (items.size == 1) items.first().name else "${items.size} selected items",
             items = items,
+            selectionRefs = uris.map { it.toString() },
         )
     }
 
@@ -299,7 +338,7 @@ class AndroidFileSystemBridge(
             }
         }
         onProgress(scanned)
-        collected.sortedWith(compareBy({ !it.isDirectory }, { it.relativeDisplayPath.lowercase() }))
+        collected.sortedWith(NaturalOrder.fileItems)
     }
 
     private fun readDocumentMetadata(uri: Uri): FileItem? {
@@ -362,13 +401,61 @@ class AndroidStorage(
         }
     }
 
-    override fun writeText(key: String, value: String) {
-        try {
+    @Synchronized
+    override fun writeText(key: String, value: String): Boolean {
+        return try {
             val file = File(context.filesDir, "$key.json")
-            file.writeText(value, Charsets.UTF_8)
+            val tmp = File(context.filesDir, "$key.json.tmp")
+            tmp.writeText(value, Charsets.UTF_8)
+            // Within one directory this replaces the target atomically.
+            tmp.renameTo(file)
         } catch (_: Throwable) {
-            // Non-fatal persistence failure.
+            false
         }
+    }
+
+    override fun openLog(key: String): AppendLog? {
+        if (!liveLogs.add(key)) throw LogBusyException()
+        return try {
+            FileAppendLog(key, logFile(key))
+        } catch (_: IOException) {
+            liveLogs.remove(key)
+            null
+        }
+    }
+
+    override fun readLeftoverLog(key: String): List<String>? = try {
+        logFile(key).takeIf { key !in liveLogs && it.isFile }?.readLines(Charsets.UTF_8)
+    } catch (_: IOException) {
+        null
+    }
+
+    override fun deleteLeftoverLog(key: String) {
+        if (key !in liveLogs) logFile(key).delete()
+    }
+
+    private fun logFile(key: String) = File(context.filesDir, "$key.log")
+
+    private class FileAppendLog(private val key: String, private val file: File) : AppendLog {
+        private val out = FileOutputStream(file)
+
+        override fun append(line: String) = out.write((line + "\n").toByteArray(Charsets.UTF_8))
+
+        override fun close() {
+            out.close()
+            liveLogs.remove(key)
+        }
+
+        override fun discard() {
+            out.close()
+            file.delete()
+            liveLogs.remove(key)
+        }
+    }
+
+    private companion object {
+        /** A recreated activity must not mistake a batch that is still running for a crashed one. */
+        val liveLogs: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
 
     override fun copyToClipboard(text: String) {
@@ -389,3 +476,4 @@ actual fun createPlatformFileSystem(): PlatformFileSystem {
 
 actual fun createPlatformStorage(): PlatformStorage = AndroidStorage(AndroidPlatformContext.requireContext())
 actual fun currentTimeMillis(): Long = System.currentTimeMillis()
+actual fun utcOffsetMillis(epochMillis: Long): Long = TimeZone.getDefault().getOffset(epochMillis).toLong()

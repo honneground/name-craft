@@ -41,51 +41,47 @@ object FilterEngine {
         if (parts.size > 1 || (parts.size == 1 && parts[0].startsWith('.') && !parts[0].contains('*') && !parts[0].contains('?'))) {
             val allExtensions = parts.all { it.startsWith('.') && !it.contains('*') && !it.contains('?') }
             if (allExtensions) {
-                val allowed = parts.map { it.removePrefix(".").lowercase() }.toSet()
                 return { item ->
-                    if (item.isDirectory) false
-                    else {
-                        val (_, ext) = splitName(item.name, false)
-                        ext.lowercase() in allowed
+                    !item.isDirectory && parts.any { part ->
+                        if (part == ".") splitName(item.name, false).second.isEmpty()
+                        else item.name.endsWith(part, ignoreCase = true)
                     }
                 }
             }
         }
 
-        val regexes = parts.map { part ->
-            if (part.contains('*') || part.contains('?')) {
-                wildcardToRegex(part) to true
-            } else {
-                null to false
-            }
-        }
-
         return { item ->
-            val name = item.name
-            parts.indices.any { i ->
-                val (regex, isWildcard) = regexes[i]
-                if (isWildcard && regex != null) {
-                    regex.matches(name)
-                } else {
-                    name.contains(parts[i], ignoreCase = true)
-                }
+            parts.any { part ->
+                if (part.contains('*') || part.contains('?')) matchesWildcard(item.name, part)
+                else item.name.contains(part, ignoreCase = true)
             }
         }
     }
 
-    private fun wildcardToRegex(pattern: String): Regex {
-        val sb = StringBuilder("^")
-        for (ch in pattern) {
-            when (ch) {
-                '*' -> sb.append(".*")
-                '?' -> sb.append('.')
-                '.', '^', '$', '+', '{', '}', '[', ']', '\\', '|', '(', ')' -> {
-                    sb.append('\\').append(ch)
+    /** Linear-space wildcard match; unlike a regex it cannot backtrack exponentially. */
+    private fun matchesWildcard(name: String, pattern: String): Boolean {
+        var n = 0
+        var p = 0
+        var star = -1
+        var resume = 0
+        while (n < name.length) {
+            when {
+                p < pattern.length && pattern[p] == '*' -> {
+                    star = p++
+                    resume = n
                 }
-                else -> sb.append(ch)
+                p < pattern.length && (pattern[p] == '?' || pattern[p].equals(name[n], ignoreCase = true)) -> {
+                    p++
+                    n++
+                }
+                star >= 0 -> {
+                    p = star + 1
+                    n = ++resume
+                }
+                else -> return false
             }
         }
-        sb.append('$')
-        return Regex(sb.toString(), RegexOption.IGNORE_CASE)
+        while (p < pattern.length && pattern[p] == '*') p++
+        return p == pattern.length
     }
 }

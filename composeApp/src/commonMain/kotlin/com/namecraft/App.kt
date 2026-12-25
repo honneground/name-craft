@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -47,8 +48,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,10 +83,12 @@ import com.namecraft.ui.components.ActivityLogDialog
 import com.namecraft.ui.components.AdvancedRulesPanel
 import com.namecraft.ui.components.BrandMark
 import com.namecraft.ui.components.PillSegmentedControl
+import com.namecraft.ui.components.PresetDeleteDialog
 import com.namecraft.ui.components.PresetJsonImportDialog
 import com.namecraft.ui.components.PresetNameDialog
 import com.namecraft.ui.components.PreviewPane
 import com.namecraft.ui.components.SimpleRulesPanel
+import com.namecraft.ui.components.WithTooltip
 import com.namecraft.ui.theme.NameCraftTheme
 
 @Composable
@@ -103,6 +108,7 @@ fun App(
     controller: NameCraftController = rememberNameCraftController(),
     dynamicLightColorScheme: ColorScheme? = null,
     dynamicDarkColorScheme: ColorScheme? = null,
+    isDropTargetActive: Boolean = false,
 ) {
     val state by controller.state.collectAsState()
     val strings = EnglishStrings
@@ -110,6 +116,7 @@ fun App(
 
     var showActivityLog by remember { mutableStateOf(false) }
     var showSavePreset by remember { mutableStateOf(false) }
+    var presetToDelete by remember { mutableStateOf<RulePreset?>(null) }
     var presetToRename by remember { mutableStateOf<RulePreset?>(null) }
     var showImportPresets by remember { mutableStateOf(false) }
     var compactTab by remember { mutableStateOf(0) }
@@ -117,8 +124,14 @@ fun App(
     LaunchedEffect(state.statusBanner) {
         val msg = state.statusBanner
         if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (state.bannerOffersUndo) strings.undoButton else null,
+                withDismissAction = true,
+                duration = if (state.bannerOffersUndo) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
             controller.dismissBanner()
+            if (result == SnackbarResult.ActionPerformed) controller.undoLastBatch()
         }
     }
 
@@ -138,7 +151,7 @@ fun App(
 
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = 60.dp)) },
                     topBar = {
                         NameCraftHeader(
                             state = state,
@@ -188,6 +201,7 @@ fun App(
                         Column(modifier = Modifier.fillMaxSize()) {
                             SourceCardHeader(
                                 state = state,
+                                isCompact = !isWide,
                                 onOpenFolder = controller::openFolder,
                                 onAddFiles = controller::addFiles,
                                 onResetDemo = controller::resetDemo,
@@ -219,7 +233,7 @@ fun App(
                                         onLoadPreset = controller::loadPreset,
                                         onOpenSavePreset = { showSavePreset = true },
                                         onOpenRenamePreset = { presetToRename = it },
-                                        onDeletePreset = controller::deletePreset,
+                                        onDeletePreset = { presetToDelete = it },
                                         onOpenImportPresets = { showImportPresets = true },
                                         onExportPresets = { controller.copyText(controller.exportPresetsJson()) },
                                         modifier = Modifier.fillMaxSize(),
@@ -246,6 +260,14 @@ fun App(
                             executionTotal = state.executionTotal,
                             canExecute = state.canExecute,
                             undoCount = state.undoStack.size,
+                            rulesApplied = state.rulesApplied,
+                            issuesOnly = state.issuesOnly,
+                            supportsDrop = state.platformInfo.supportsDragAndDrop,
+                            supportsFilePicking = state.platformInfo.supportsFilePicking,
+                            onOpenFolder = controller::openFolder,
+                            onAddFiles = controller::addFiles,
+                            onToggleIssuesOnly = controller::setIssuesOnly,
+                            onReapplyRules = controller::reapplyRules,
                             onFilterChange = controller::setFilterQuery,
                             onTargetChange = controller::setTarget,
                             onToggleSubfolders = controller::setIncludeSubfolders,
@@ -308,6 +330,8 @@ fun App(
                 }
             }
 
+            if (isDropTargetActive) DropOverlay()
+
             if (showActivityLog) {
                 ActivityLogDialog(
                     entries = state.activityLog,
@@ -340,6 +364,17 @@ fun App(
                 )
             }
 
+            presetToDelete?.let { target ->
+                PresetDeleteDialog(
+                    presetName = target.name,
+                    onConfirm = {
+                        controller.deletePreset(target.id)
+                        presetToDelete = null
+                    },
+                    onDismiss = { presetToDelete = null },
+                )
+            }
+
             if (showImportPresets) {
                 PresetJsonImportDialog(
                     errorText = state.presetError,
@@ -350,6 +385,35 @@ fun App(
                     onDismiss = { showImportPresets = false },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DropOverlay() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f))
+            .padding(20.dp)
+            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(22.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                modifier = Modifier.size(48.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = LocalAppStrings.current.dropOverlay,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
         }
     }
 }
@@ -428,29 +492,33 @@ private fun NameCraftHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                IconButton(onClick = onOpenLog, modifier = Modifier.size(36.dp)) {
-                    BadgedBox(
-                        badge = {
-                            if (state.activityLog.isNotEmpty()) {
-                                Badge { Text(if (state.activityLog.size > 99) "99+" else "${state.activityLog.size}") }
+                WithTooltip(s.activityLog) {
+                    IconButton(onClick = onOpenLog, modifier = Modifier.size(36.dp)) {
+                        BadgedBox(
+                            badge = {
+                                if (state.activityLog.isNotEmpty()) {
+                                    Badge { Text(if (state.activityLog.size > 99) "99+" else "${state.activityLog.size}") }
+                                }
                             }
+                        ) {
+                            Icon(
+                                Icons.Rounded.History,
+                                contentDescription = s.activityLog,
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    ) {
+                    }
+                }
+                WithTooltip("${s.themeName}: $themeLabel") {
+                    IconButton(onClick = onCycleTheme, modifier = Modifier.size(36.dp)) {
                         Icon(
-                            Icons.Rounded.History,
-                            contentDescription = s.activityLog,
+                            imageVector = themeIcon,
+                            contentDescription = s.themeToggleDesc(themeLabel),
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                IconButton(onClick = onCycleTheme, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        imageVector = themeIcon,
-                        contentDescription = s.themeToggleDesc(themeLabel),
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -471,6 +539,7 @@ private fun NameCraftHeader(
 @Composable
 private fun SourceCardHeader(
     state: NameCraftUiState,
+    isCompact: Boolean,
     onOpenFolder: () -> Unit,
     onAddFiles: () -> Unit,
     onResetDemo: () -> Unit,
@@ -512,6 +581,7 @@ private fun SourceCardHeader(
             if (state.platformInfo.isDemoSandbox) {
                 FilledTonalButton(
                     onClick = onResetDemo,
+                    enabled = !state.isExecuting,
                     shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier.height(30.dp),
@@ -523,6 +593,7 @@ private fun SourceCardHeader(
             } else {
                 FilledTonalButton(
                     onClick = onOpenFolder,
+                    enabled = !state.isExecuting,
                     shape = RoundedCornerShape(50),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier.height(30.dp),
@@ -532,6 +603,7 @@ private fun SourceCardHeader(
                 if (state.platformInfo.supportsFilePicking) {
                     OutlinedButton(
                         onClick = onAddFiles,
+                        enabled = !state.isExecuting,
                         shape = RoundedCornerShape(50),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(30.dp),
@@ -562,7 +634,7 @@ private fun SourceCardHeader(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else if (state.platformInfo.supportsDragAndDrop && state.rootRef == null) {
+        } else if (state.platformInfo.supportsDragAndDrop && state.rootRef == null && isCompact) {
             Text(
                 text = s.dropHint,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),

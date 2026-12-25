@@ -21,6 +21,7 @@ import com.namecraft.model.TrimCleanRule
 import com.namecraft.model.ValidationIssue
 import com.namecraft.model.joinName
 import com.namecraft.model.splitName
+import kotlin.math.absoluteValue
 
 data class RuleApplicationResult(
     val newName: String,
@@ -41,29 +42,56 @@ object RuleEngine {
      */
     fun compile(rules: List<RenameRule>): CompiledPipeline {
         val activeRules = rules.filter { it.enabled }
-        val compiledRegexes = HashMap<String, Pair<Regex?, String?>>()
-        for (rule in activeRules) {
-            if (rule is RegexRule && rule.pattern.isNotEmpty()) {
-                try {
-                    val options = if (rule.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
-                    compiledRegexes[rule.id] = Regex(rule.pattern, options) to null
-                } catch (e: Throwable) {
-                    compiledRegexes[rule.id] = null to (e.message ?: "Invalid regular expression")
-                }
-            }
+        // Keyed by position, not rule id: imported presets may contain duplicate ids.
+        val compiledRegexes = activeRules.map { rule ->
+            if (rule is RegexRule && rule.pattern.isNotEmpty()) CompiledRegex(rule) else null
         }
         return CompiledPipeline(activeRules, compiledRegexes)
     }
 
+    class CompiledRegex(private val rule: RegexRule) {
+        private var regex: Regex? = null
+
+        /** Set when the pattern is unusable, so the remaining items do not retry it. */
+        var error: String? = null
+            private set
+
+        init {
+            try {
+                val options = if (rule.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
+                regex = Regex(rule.pattern, options)
+            } catch (e: Throwable) {
+                error = "Invalid regex: ${e.message ?: "syntax error"}"
+            }
+        }
+
+        /** Returns null and sets [error] when the pattern or replacement does not work. */
+        fun replace(input: String): String? {
+            val compiled = regex
+            if (error != null || compiled == null) return null
+            return try {
+                val guarded = BudgetedInput(input)
+                if (rule.replaceAll) compiled.replace(guarded, rule.replacement)
+                else compiled.replaceFirst(guarded, rule.replacement)
+            } catch (e: RegexTooComplexException) {
+                error = "Invalid regex: ${e.message}"
+                null
+            } catch (e: Throwable) {
+                error = "Invalid replacement: ${e.message ?: "group error"}"
+                null
+            }
+        }
+    }
+
     class CompiledPipeline(
         private val activeRules: List<RenameRule>,
-        private val compiledRegexes: Map<String, Pair<Regex?, String?>>,
+        private val compiledRegexes: List<CompiledRegex?>,
     ) {
         fun apply(item: FileItem, index: Int): RuleApplicationResult {
             var (stem, ext) = splitName(item.name, item.isDirectory)
             var issues: MutableList<ValidationIssue>? = null
 
-            for (rule in activeRules) {
+            for ((position, rule) in activeRules.withIndex()) {
                 when (rule) {
                     is ReplaceRule -> {
                         if (rule.find.isNotEmpty()) {
@@ -72,36 +100,20 @@ object RuleEngine {
                     }
 
                     is RegexRule -> {
-                        if (rule.pattern.isNotEmpty()) {
-                            val compiled = compiledRegexes[rule.id]
-                            val regex = compiled?.first
-                            val error = compiled?.second
-                            if (error != null) {
+                        val compiled = compiledRegexes[position]
+                        if (compiled != null) {
+                            val replaced = compiled.replace(stem)
+                            if (replaced != null) {
+                                stem = replaced
+                            } else {
                                 if (issues == null) issues = mutableListOf()
                                 issues.add(
                                     ValidationIssue(
                                         severity = IssueSeverity.BLOCKING,
                                         code = IssueCode.INVALID_REGEX,
-                                        message = "Invalid regex: $error",
+                                        message = compiled.error ?: "Invalid regex",
                                     )
                                 )
-                            } else if (regex != null) {
-                                try {
-                                    stem = if (rule.replaceAll) {
-                                        regex.replace(stem, rule.replacement)
-                                    } else {
-                                        regex.replaceFirst(stem, rule.replacement)
-                                    }
-                                } catch (e: Throwable) {
-                                    if (issues == null) issues = mutableListOf()
-                                    issues.add(
-                                        ValidationIssue(
-                                            severity = IssueSeverity.BLOCKING,
-                                            code = IssueCode.INVALID_REGEX,
-                                            message = "Invalid replacement: ${e.message ?: "group error"}",
-                                        )
-                                    )
-                                }
                             }
                         }
                     }
@@ -113,7 +125,7 @@ object RuleEngine {
                                 InsertMode.PREFIX -> expanded + stem
                                 InsertMode.SUFFIX -> stem + expanded
                                 InsertMode.AT_INDEX -> {
-                                    val pos = rule.index.coerceIn(0, stem.length)
+                                    val pos = safeCut(stem, rule.index.coerceIn(0, stem.length))
                                     stem.substring(0, pos) + expanded + stem.substring(pos)
                                 }
                             }
@@ -130,7 +142,7 @@ object RuleEngine {
 
                     is NumberingRule -> {
                         val number = rule.start.toLong() + index.toLong() * rule.step.toLong()
-                        val padded = number.toString().padStart(rule.padding.coerceIn(1, 10), '0')
+                        val padded = formatNumber(number, rule.padding)
                         stem = when (rule.position) {
                             InsertPosition.PREFIX -> "$padded${rule.separator}$stem"
                             InsertPosition.SUFFIX -> "$stem${rule.separator}$padded"
@@ -143,7 +155,8 @@ object RuleEngine {
                                 ExtensionMode.KEEP -> ext
                                 ExtensionMode.LOWER -> ext.lowercase()
                                 ExtensionMode.UPPER -> ext.uppercase()
-                                ExtensionMode.REPLACE -> rule.replacement.trim().removePrefix(".")
+                                // Blank means "not typed yet"; never strip every extension because of it.
+                                ExtensionMode.REPLACE -> rule.replacement.trim().removePrefix(".").ifEmpty { ext }
                             }
                         }
                     }
@@ -162,12 +175,38 @@ object RuleEngine {
                 }
             }
 
+            val newName = joinName(stem, ext)
+            if (stem.isBlank() && ext.isNotEmpty() && newName != item.name) {
+                // ".jpg" would be a hidden file without a real name.
+                if (issues == null) issues = mutableListOf()
+                issues.add(
+                    ValidationIssue(
+                        severity = IssueSeverity.BLOCKING,
+                        code = IssueCode.EMPTY_NAME,
+                        message = "Nothing is left of the name before the extension",
+                    )
+                )
+            }
+
             return RuleApplicationResult(
-                newName = joinName(stem, ext),
+                newName = newName,
                 issues = issues ?: emptyList(),
             )
         }
     }
+
+    fun formatNumber(number: Long, padding: Int): String {
+        val digits = number.absoluteValue.toString().padStart(padding.coerceIn(1, 10), '0')
+        return if (number < 0) "-$digits" else digits
+    }
+
+    /** Moves a cut position that would split a surrogate pair (emoji) past the pair. */
+    private fun safeCut(text: String, position: Int): Int =
+        if (position in 1 until text.length && text[position - 1].isHighSurrogate() && text[position].isLowSurrogate()) {
+            position + 1
+        } else {
+            position
+        }
 
     fun expandTemplate(template: String, item: FileItem): String {
         if (!template.contains('{')) return template
@@ -176,14 +215,14 @@ object RuleEngine {
             result = result.replace("{parent}", item.parentName)
         }
         if (result.contains("{mtime}")) {
-            result = result.replace("{mtime}", DateFormatter.formatIsoDate(item.lastModifiedMillis))
+            result = result.replace("{mtime}", DateFormatter.localIsoDate(item.lastModifiedMillis))
         }
         if (result.contains("{ctime}")) {
-            result = result.replace("{ctime}", DateFormatter.formatIsoDate(item.createdMillis))
+            result = result.replace("{ctime}", DateFormatter.localIsoDate(item.createdMillis))
         }
         if (result.contains("{exif_date}")) {
             val date = item.exifDate?.takeIf { it.isNotBlank() }
-                ?: DateFormatter.formatIsoDate(item.lastModifiedMillis)
+                ?: DateFormatter.localIsoDate(item.lastModifiedMillis)
             result = result.replace("{exif_date}", date)
         }
         if (result.contains("{width}")) {
@@ -215,17 +254,17 @@ object RuleEngine {
         return when (rule.mode) {
             RemoveMode.FIRST_N -> {
                 val n = rule.count.coerceAtLeast(0)
-                if (n >= input.length) "" else input.substring(n)
+                if (n >= input.length) "" else input.substring(safeCut(input, n))
             }
 
             RemoveMode.LAST_N -> {
                 val n = rule.count.coerceAtLeast(0)
-                if (n >= input.length) "" else input.substring(0, input.length - n)
+                if (n >= input.length) "" else input.substring(0, safeCut(input, input.length - n))
             }
 
             RemoveMode.RANGE -> {
-                val start = rule.startIndex.coerceIn(0, input.length)
-                val end = rule.endIndex.coerceIn(start, input.length)
+                val start = safeCut(input, rule.startIndex.coerceIn(0, input.length))
+                val end = safeCut(input, rule.endIndex.coerceIn(start, input.length))
                 if (start == end) input else input.removeRange(start, end)
             }
 
@@ -259,10 +298,13 @@ object RuleEngine {
     private fun toTitleCase(input: String): String {
         val sb = StringBuilder(input.length)
         var capitalizeNext = true
-        for (ch in input) {
+        for ((i, ch) in input.withIndex()) {
             if (ch.isLetterOrDigit()) {
                 sb.append(if (capitalizeNext) ch.titlecase() else ch.lowercase())
                 capitalizeNext = false
+            } else if ((ch == '\'' || ch == '\u2019') && i > 0 && input[i - 1].isLetter()) {
+                // Apostrophes belong to the word: "don't" -> "Don't".
+                sb.append(ch)
             } else {
                 sb.append(ch)
                 capitalizeNext = true
