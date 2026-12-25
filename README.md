@@ -4,8 +4,8 @@
 
 It combines a low-friction **Simple** mode for everyday renames with a composable **Advanced** rule pipeline, real-time character-level diff previews, proactive conflict detection, and a safe two-phase execution engine with one-click **Undo**.
 
-- **Web PWA (Try Online & Install Offline)**: https://honneground.github.io/name-craft/
-- **Downloads (Windows / macOS / Linux / Android)**: https://github.com/honneground/name-craft/releases
+- **In the browser**: https://honneground.github.io/name-craft/ (renames files in your own folders in Chrome and Edge on a computer; other browsers get sample files to try it with)
+- **Windows, macOS, Linux and Android**: there is no release yet. Every [CI run](https://github.com/honneground/name-craft/actions/workflows/ci.yml) keeps its unsigned installers and a debug APK for 14 days.
 
 ## Features
 
@@ -48,7 +48,8 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - **Target** filter (`Files`, `Folders`, or `Both`).
   - Real-time **Filter** supporting keywords, wildcards (`IMG_*.jpg`), and comma-separated extensions (`.jpg, .png`).
 - **Offline & Private by Design**
-  - Zero network permissions, zero telemetry, zero background requests.
+  - No telemetry, and files never leave the device. The Android app has no network permission.
+  - The web version loads fallback fonts from the web when names use scripts the bundled font lacks, such as Chinese or Cyrillic.
   - Android 11+ (API 30+) uses **Storage Access Framework** (`ACTION_OPEN_DOCUMENT_TREE`) without requesting `MANAGE_EXTERNAL_STORAGE`.
 - **Theming & i18n-Ready Architecture**
   - Color schemes generated from the accent color, or taken from the system on Android 12+.
@@ -59,7 +60,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
 - **`composeApp/src/commonMain`**: Shared UI, state controller, Simple/Advanced rule models, diff engine, conflict validator, two-phase rename executor, and localization resources.
 - **`composeApp/src/desktopMain`**: `java.nio.file` filesystem operations, drag-and-drop window integration, native file/folder pickers, and EXIF/image metadata reading via `metadata-extractor`.
 - **`composeApp/src/androidMain` & `androidApp`**: Native Storage Access Framework (`DocumentsContract` / `ContentResolver`) with recursive tree traversal for API 30+, plus standard storage compatibility for API 24–29.
-- **`composeApp/src/wasmJsMain`**: Kotlin/Wasm browser build with an interactive in-memory sandbox workspace.
+- **`composeApp/src/wasmJsMain`**: Kotlin/Wasm browser build. Real folders are reached through the File System Access API (files only, since browsers cannot rename folders); a sandbox in memory holds the sample files.
 
 ### Android Storage Notes
 
@@ -111,7 +112,7 @@ Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android
 
 ## CI / Pages / Release
 
-- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`, executing Desktop tests & build, Kotlin/Wasm production build, and Android debug build.
+- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`. On Windows, macOS and Linux it runs all tests, builds the installer, installs it and starts the program. On Android 8 and 15 emulators it opens a folder, renames its files and undoes that. It also makes the Kotlin/Wasm production build.
 - **Web PWA** (`.github/workflows/pages.yml`): Automatically builds and deploys the offline-capable Kotlin/Wasm Progressive Web App to GitHub Pages on every push to `main`.
 - **Release** (`.github/workflows/release.yml`): Triggered on `v*` tags to build Windows (`.msi` / portable `.zip`), macOS Apple Silicon (`.dmg`), Linux (`.deb` / `.AppImage`), Android (signed `.apk`), and Web PWA (`.zip`) artifacts in parallel, generate `SHA256SUMS.txt`, and publish a GitHub Release.
 

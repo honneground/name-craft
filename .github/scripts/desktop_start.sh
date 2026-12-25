@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Installs the package built for this system, starts the program and checks that it keeps running.
+set -euo pipefail
+out="$PWD/start-check"; mkdir -p "$out"
+binaries=composeApp/build/compose/binaries/main
+
+case "$RUNNER_OS" in
+  Linux)
+    sudo apt-get install -y "./$(ls $binaries/deb/*.deb)"
+    program=$(dpkg -L name-craft | grep '/bin/' | head -1) ;;
+  macOS)
+    hdiutil attach -nobrowse -mountpoint /tmp/nc "$(ls $binaries/dmg/*.dmg)"
+    cp -R "/tmp/nc/Name Craft.app" /tmp/
+    hdiutil detach /tmp/nc
+    program="/tmp/Name Craft.app/Contents/MacOS/Name Craft" ;;
+  Windows)
+    msi=$(cygpath -w "$(ls $PWD/$binaries/msi/*.msi)")
+    MSYS_NO_PATHCONV=1 msiexec.exe /i "$msi" /qn /norestart /l*v "$(cygpath -w "$out/install.log")"
+    program="/c/Program Files/Name Craft/Name Craft.exe" ;;
+esac
+echo "Starting $program"
+test -x "$program"
+
+if [ "$RUNNER_OS" = Linux ]; then
+  Xvfb :99 -screen 0 1400x900x24 & export DISPLAY=:99
+  sleep 2
+fi
+"$program" > "$out/output.txt" 2>&1 &
+pid=$!
+sleep 20
+case "$RUNNER_OS" in
+  Linux) import -window root "$out/screen.png" ;;
+  macOS) screencapture -x "$out/screen.png" || true ;;
+  Windows)
+    powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i=New-Object System.Drawing.Bitmap \$b.Width,\$b.Height; [System.Drawing.Graphics]::FromImage(\$i).CopyFromScreen(0,0,0,0,\$i.Size); \$i.Save('$(cygpath -w "$out/screen.png")')" || true
+    powershell -NoProfile -Command "if (-not (Get-Process | Where-Object MainWindowTitle -eq 'Name Craft')) { throw 'No window' }" ;;
+esac
+cat "$out/output.txt"
+kill -0 "$pid"
+if grep -qE "Exception|Error" "$out/output.txt"; then echo "The program reported an error"; exit 1; fi
+kill "$pid"
+echo "Started and kept running"

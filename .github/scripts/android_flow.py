@@ -1,0 +1,156 @@
+"""Opens a real folder on an emulator, renames its files, undoes that, and checks the storage each time."""
+import os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+APK, OUT = sys.argv[1], sys.argv[2]
+APP = "com.namecraft.app"
+FOLDER = "/sdcard/Documents/NcTest"
+os.makedirs(OUT, exist_ok=True)
+shots = 0
+
+
+def adb(*args, check=True):
+    done = subprocess.run(["adb", *args], capture_output=True, timeout=120)
+    text = done.stdout.decode("utf-8", "replace")
+    if check and done.returncode:
+        raise SystemExit(f"adb {' '.join(args)} failed: {text}{done.stderr.decode('utf-8', 'replace')}")
+    return text
+
+
+def shell(command, check=True):
+    return adb("shell", command, check=check)
+
+
+def snap(name):
+    global shots
+    shots += 1
+    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+    open(f"{OUT}/{shots:02d}-{name}.png", "wb").write(png)
+
+
+def nodes():
+    shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml", check=False)
+    raw = shell("cat /sdcard/ui.xml", check=False)
+    try:
+        return list(ET.fromstring(raw).iter("node"))
+    except ET.ParseError:
+        return []
+
+
+def find(match, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        for node in nodes():
+            if match(node.get("text") or "") or match(node.get("content-desc") or ""):
+                return node
+        time.sleep(1)
+    return None
+
+
+def tap(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    time.sleep(1.5)
+
+
+def fail(reason):
+    snap("failed")
+    print("On screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")])
+    print(adb("logcat", "-d", "-t", "400", "AndroidRuntime:E", "System.err:W", "*:S", check=False))
+    raise SystemExit(f"FAILED: {reason}")
+
+
+def press(label, seconds=20):
+    wanted = label.lower()
+    node = find(lambda text: text.lower() == wanted, seconds)
+    if node is None:
+        fail(f"'{label}' is not on the screen")
+    tap(node)
+
+
+def files():
+    return sorted(shell(f"ls {FOLDER}").split())
+
+
+def expect(names):
+    for _ in range(15):
+        if files() == sorted(names):
+            print("storage:", files())
+            return
+        time.sleep(1)
+    fail(f"expected {sorted(names)}, found {files()}")
+
+
+ORIGINAL = ["IMG_1.jpg", "IMG_2.jpg", "notes.txt"]
+RENAMED = ["trip_" + name for name in ORIGINAL]
+
+adb("install", "-r", "-g", APK)
+shell(f"rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {FOLDER} && for f in {' '.join(ORIGINAL)}; do echo $f > $f; done")
+shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")
+time.sleep(6)
+snap("start")
+
+if find(lambda t: t == "Preview", 40) is None:
+    fail("the app did not start")
+press("Open folder")
+time.sleep(4)
+snap("picker")
+# The picker may open anywhere; go through the storage root when the folder is not in sight.
+if find(lambda t: t == "Documents", 5) is None:
+    drawer = find(lambda t: t == "Show roots", 5)
+    if drawer is None:
+        fail("the system folder picker did not open")
+    tap(drawer)
+    root = find(lambda t: "sdk" in t.lower() or "internal" in t.lower() or "android" in t.lower(), 5)
+    if root is None:
+        fail("no storage in the folder picker")
+    tap(root)
+press("Documents")
+press("NcTest")
+snap("folder")
+confirm = find(lambda t: t.lower() in ("use this folder", "allow access to \"nctest\"", "select"), 10)
+if confirm is None:
+    fail("the folder cannot be chosen")
+tap(confirm)
+allow = find(lambda t: t.lower() == "allow", 5)
+if allow is not None:
+    tap(allow)
+if find(lambda t: "IMG_1" in t) is None:
+    fail("the files are not listed")
+snap("opened")
+
+press("Rules")
+fields = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
+if len(fields) < 3:
+    fail(f"expected the fields of the simple rules, found {len(fields)}")
+tap(fields[2])
+shell("input text trip_")
+time.sleep(1)
+snap("rules")
+shell("input keyevent KEYCODE_ESCAPE")
+time.sleep(1)
+
+# The open folder and the rules must survive a new activity.
+shell("settings put system font_scale 1.15")
+time.sleep(5)
+press("Preview")
+if find(lambda t: "IMG_1" in t, 10) is None:
+    fail("the open folder was lost when Android recreated the activity")
+snap("preview")
+rename = find(lambda t: t.startswith("Rename 3"))
+if rename is None:
+    fail("the rename button does not offer 3 items")
+tap(rename)
+expect(RENAMED)
+snap("renamed")
+
+press("Undo")
+expect(ORIGINAL)
+for name in ORIGINAL:
+    if shell(f"cat {FOLDER}/{name}").strip() != name:
+        fail(f"{name} has other contents now")
+snap("undone")
+shell("settings put system font_scale 1.0")
+if not shell(f"pidof {APP}", check=False).strip():
+    fail("the app is not running any more")
+print("PASSED")
