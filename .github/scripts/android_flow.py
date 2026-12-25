@@ -40,7 +40,15 @@ def nodes():
 def find(match, seconds=40):
     end = time.time() + seconds
     while time.time() < end:
-        for node in nodes():
+        shown = nodes()
+        blocker = next((n for n in shown if (n.get("text") or "").endswith("isn't responding")), None)
+        if blocker is not None:
+            print("Dismissed:", blocker.get("text"))
+            if "Name Craft" in blocker.get("text"):
+                fail("the app stopped responding")
+            tap(next(n for n in shown if n.get("text") == "Wait"))
+            continue
+        for node in shown:
             if match(node.get("text") or "") or match(node.get("content-desc") or ""):
                 return node
         time.sleep(1)

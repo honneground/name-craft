@@ -120,6 +120,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_5
+          cores: 4
+          ram-size: 4096M
           disable-animations: true
           script: python3 .github/scripts/android_flow.py apk/androidApp-debug.apk android-check
       - uses: actions/upload-artifact@v4
