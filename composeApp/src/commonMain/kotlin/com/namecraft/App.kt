@@ -63,9 +63,9 @@ import com.namecraft.ui.components.AdvancedRulesPanel
 import com.namecraft.ui.components.AppButton
 import com.namecraft.ui.components.BrandMark
 import com.namecraft.ui.components.ConfirmDialog
+import com.namecraft.ui.components.EditorModeSwitch
 import com.namecraft.ui.components.IconAction
 import com.namecraft.ui.components.PreviewPane
-import com.namecraft.ui.components.Segmented
 import com.namecraft.ui.components.SettingsPage
 import com.namecraft.ui.components.SettingsPanel
 import com.namecraft.ui.components.SideSheet
@@ -239,13 +239,7 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(s.tabRules, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Segmented(
-                options = listOf(EditorMode.SIMPLE, EditorMode.ADVANCED),
-                selected = state.editorMode,
-                onSelect = controller::setEditorMode,
-                labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
-                fill = false,
-            )
+            EditorModeSwitch(state.editorMode, controller::setEditorMode)
         }
         val content = Modifier.weight(1f).fillMaxWidth()
         when (state.editorMode) {
