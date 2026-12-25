@@ -45,7 +45,9 @@ import com.namecraft.platform.PlatformFileSystem
 import com.namecraft.platform.PlatformInfo
 import com.namecraft.platform.PlatformKind
 import com.namecraft.platform.PlatformStorage
+import com.namecraft.platform.SAMPLE_ROOT
 import com.namecraft.platform.currentTimeMillis
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +65,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlin.concurrent.Volatile
 
 enum class RuleKind {
     REPLACE,
@@ -87,6 +88,8 @@ data class NameCraftUiState(
     /** Set when individual items were picked; rescans then stay limited to these. */
     val selectionRefs: List<String>? = null,
     val occupiedNames: Map<String, Set<String>> = emptyMap(),
+    val sourceNote: String? = null,
+    val canRenameFolders: Boolean = true,
     val settings: AppSettings = AppSettings(),
     val filterQuery: String = "",
     val target: RenameTarget = RenameTarget.FILES_ONLY,
@@ -122,6 +125,9 @@ data class NameCraftUiState(
     val includeSubfolders: Boolean get() = settings.includeSubfolders
     val includeHidden: Boolean get() = settings.includeHidden
     val changedOnly: Boolean get() = settings.changedOnly
+
+    /** What is really renamed; [target] keeps the choice for the next folder. */
+    val activeTarget: RenameTarget get() = if (canRenameFolders) target else RenameTarget.FILES_ONLY
 
     val activeRules: List<RenameRule>
         get() = when (editorMode) {
@@ -339,7 +345,10 @@ class NameCraftController(
 
     fun resetDemo() {
         if (!fileSystem.info.isDemoSandbox || _state.value.isExecuting) return
-        _state.update { it.copy(undoStack = emptyList()) }
+        // The samples start over; what was renamed elsewhere can still be undone.
+        _state.update { state ->
+            state.copy(undoStack = state.undoStack.filterNot { batch -> batch.mappings.any { it.oldRef.startsWith("$SAMPLE_ROOT/") } })
+        }
         loadDemoWorkspace()
     }
 
@@ -397,6 +406,8 @@ class NameCraftController(
                 isPreviewStale = true,
                 selectionRefs = source.selectionRefs,
                 occupiedNames = source.occupiedNames,
+                sourceNote = source.note,
+                canRenameFolders = source.canRenameFolders,
                 isScanning = false,
                 scannedCount = items.size,
                 rulesApplied = false,
@@ -433,8 +444,13 @@ class NameCraftController(
         val snap = _state.value
         val rootRef = snap.rootRef ?: return null
         val label = snap.rootLabel ?: ""
-        val selection = snap.selectionRefs
-            ?: return PickedSource(rootRef, label, fileSystem.scanRoot(rootRef, snap.includeSubfolders, onProgress))
+        val selection = snap.selectionRefs ?: return PickedSource(
+            rootRef = rootRef,
+            label = label,
+            items = fileSystem.scanRoot(rootRef, snap.includeSubfolders, onProgress),
+            note = snap.sourceNote,
+            canRenameFolders = snap.canRenameFolders,
+        )
         return fileSystem.scanSelection(selection, snap.includeSubfolders, onProgress)
             ?: PickedSource(rootRef, label, emptyList(), selectionRefs = selection)
     }
@@ -877,7 +893,7 @@ class NameCraftController(
                     allItems = snap.allItems,
                     rules = if (snap.rulesApplied) emptyList() else snap.activeRules,
                     includeHidden = snap.includeHidden,
-                    target = snap.target,
+                    target = snap.activeTarget,
                     filterQuery = snap.filterQuery,
                     occupiedNames = snap.occupiedNames,
                     copySuffix = snap.settings.copySuffix.takeIf { snap.settings.takenNames == TakenNamePolicy.ADD_NUMBER },

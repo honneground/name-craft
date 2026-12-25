@@ -205,6 +205,11 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
             overflow = TextOverflow.Ellipsis,
         )
         when {
+            isSandbox && state.platformInfo.canOpenFolders -> {
+                IconAction(Icons.Rounded.RestartAlt, s.resetSample, controller::resetDemo, enabled = canLoad)
+                if (isWide) AppButton(s.openFolder, controller::openFolder, icon = Icons.Rounded.FolderOpen, enabled = canLoad)
+                else IconAction(Icons.Rounded.FolderOpen, s.openFolder, controller::openFolder, enabled = canLoad)
+            }
             isSandbox && isWide -> AppButton(s.resetSample, controller::resetDemo, icon = Icons.Rounded.RestartAlt, enabled = canLoad)
             isSandbox -> IconAction(Icons.Rounded.RestartAlt, s.resetSample, controller::resetDemo, enabled = canLoad)
             isWide -> {
@@ -251,9 +256,9 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
             )
             EditorMode.ADVANCED -> AdvancedRulesPanel(state, controller, content)
         }
-        if (state.platformInfo.isDemoSandbox) {
+        state.sourceNote?.let { note ->
             Text(
-                text = state.platformInfo.restrictionNote ?: "",
+                text = note,
                 modifier = Modifier.padding(start = ui.inset + ui.edge, end = ui.edge, bottom = ui.edge),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

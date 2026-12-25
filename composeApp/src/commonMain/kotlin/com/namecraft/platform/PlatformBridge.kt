@@ -15,8 +15,13 @@ data class PlatformInfo(
     val supportsDragAndDrop: Boolean = false,
     val supportsFilePicking: Boolean = true,
     val isDemoSandbox: Boolean = false,
+    /** False where the system offers no access to folders and only samples can be shown. */
+    val canOpenFolders: Boolean = true,
     val restrictionNote: String? = null,
 )
+
+/** Where the sample files of a sandbox live. */
+const val SAMPLE_ROOT = "/Workspace"
 
 data class PickedSource(
     val rootRef: String,
@@ -26,6 +31,10 @@ data class PickedSource(
     val selectionRefs: List<String>? = null,
     /** Names per parentRef that exist on disk but are not part of [items]. */
     val occupiedNames: Map<String, Set<String>> = emptyMap(),
+    /** Something to know about these items, shown for as long as they are open. */
+    val note: String? = null,
+    /** Some systems can only rename files. */
+    val canRenameFolders: Boolean = true,
 )
 
 interface PlatformFileSystem {

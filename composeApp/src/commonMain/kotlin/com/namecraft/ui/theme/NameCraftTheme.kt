@@ -107,6 +107,7 @@ private fun typographyWith(font: FontFamily): Typography {
             fontFamily = font, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp,
             // Digits of one width keep dates, sizes and numbered names in line.
             fontFeatureSettings = "tnum",
+            platformStyle = textRendering,
         )
     return Typography(
         headlineSmall = style(24, 30, FontWeight.SemiBold),

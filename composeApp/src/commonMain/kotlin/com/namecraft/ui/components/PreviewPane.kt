@@ -183,7 +183,7 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
             verticalAlignment = Alignment.CenterVertically,
         ) {
             filter(Modifier.weight(1f))
-            target(Modifier)
+            if (state.canRenameFolders) target(Modifier)
             options()
         }
     } else {
@@ -194,11 +194,11 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
             if (isWide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
                     filter(Modifier.weight(1f))
-                    target(Modifier)
+                    if (state.canRenameFolders) target(Modifier)
                 }
             } else {
                 filter(Modifier.fillMaxWidth())
-                target(Modifier.fillMaxWidth())
+                if (state.canRenameFolders) target(Modifier.fillMaxWidth())
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

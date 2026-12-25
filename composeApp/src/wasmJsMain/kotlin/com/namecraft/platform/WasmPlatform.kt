@@ -65,6 +65,7 @@ private class VirtualRenameOperations(
 
 class WasmFileSystem : PlatformFileSystem {
     private val nodes = LinkedHashMap<String, FileItem>()
+    private val localFolders = LocalFolders()
 
     init {
         seedDemoWorkspace()
@@ -76,15 +77,24 @@ class WasmFileSystem : PlatformFileSystem {
         supportsDragAndDrop = false,
         supportsFilePicking = false,
         isDemoSandbox = true,
-        restrictionNote = "Offline browser sandbox with sample files. Rename and Undo run safely in memory.",
+        canOpenFolders = localFolders.isSupported,
     )
 
-    override val renameOperations: RenameOperations = VirtualRenameOperations(nodes)
+    private val sample = VirtualRenameOperations(nodes)
+
+    /** The undo history can hold batches of both kinds, so every ref goes to where it came from. */
+    override val renameOperations: RenameOperations = object : RenameOperations {
+        private fun owner(ref: String) = if (localFolders.owns(ref)) localFolders else sample
+        override suspend fun rename(itemRef: String, newName: String) = owner(itemRef).rename(itemRef, newName)
+        override suspend fun exists(itemRef: String) = owner(itemRef).exists(itemRef)
+        override suspend fun resolveChildRef(parentRef: String, name: String) = owner(parentRef).resolveChildRef(parentRef, name)
+        override suspend fun parentRefOf(itemRef: String) = owner(itemRef).parentRefOf(itemRef)
+    }
 
     override suspend fun pickDirectory(
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
-    ): PickedSource = resetDemo(includeSubfolders)
+    ): PickedSource? = localFolders.pick(includeSubfolders, onProgress)
 
     override suspend fun pickFiles(
         includeSubfolders: Boolean,
@@ -96,6 +106,7 @@ class WasmFileSystem : PlatformFileSystem {
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
     ): List<FileItem> {
+        if (localFolders.owns(rootRef)) return localFolders.scan(rootRef, includeSubfolders, onProgress)
         val items = nodes.values
             .filter { includeSubfolders || it.depth == 0 }
             .sortedWith(NaturalOrder.fileItems)
@@ -114,11 +125,13 @@ class WasmFileSystem : PlatformFileSystem {
     private fun resetDemo(includeSubfolders: Boolean): PickedSource {
         seedDemoWorkspace()
         return PickedSource(
-            rootRef = "/Workspace",
+            rootRef = SAMPLE_ROOT,
             label = "Sample Workspace",
             items = nodes.values
                 .filter { includeSubfolders || it.depth == 0 }
                 .sortedWith(NaturalOrder.fileItems),
+            note = if (localFolders.isSupported) "These are sample files. Open a folder to rename your own."
+            else "These are sample files. To rename your own, use Chrome or Edge on a computer, or install the app.",
         )
     }
 

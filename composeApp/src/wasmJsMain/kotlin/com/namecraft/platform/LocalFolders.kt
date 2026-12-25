@@ -1,0 +1,184 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
+package com.namecraft.platform
+
+import com.namecraft.engine.RenameOperations
+import com.namecraft.model.FileItem
+import kotlinx.coroutines.await
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.js.JsAny
+import kotlin.js.JsString
+import kotlin.js.Promise
+
+/** Chromium can rename files in a folder the user picked; Firefox and Safari cannot open one. */
+@JsFun("() => 'showDirectoryPicker' in window && 'move' in (window.FileSystemFileHandle || {prototype: {}}).prototype")
+private external fun jsCanOpenFolders(): Boolean
+
+/** Resolves to null when the user closes the dialog. */
+@JsFun(
+    """() => window.showDirectoryPicker({ mode: 'readwrite' }).catch((e) => {
+        if (e.name === 'AbortError') return null;
+        throw e;
+    })""",
+)
+private external fun jsPickFolder(): Promise<JsAny?>
+
+@JsFun("(handle) => handle.name")
+private external fun jsName(handle: JsAny): String
+
+/** Entries as JSON: `[name, isDirectory, size, lastModified]`. Unreadable files are listed without details. */
+@JsFun(
+    """async (dir) => {
+        const found = [];
+        for await (const handle of dir.values()) found.push(handle);
+        const out = [];
+        for (let i = 0; i < found.length; i += 64) {
+            out.push(...await Promise.all(found.slice(i, i + 64).map(async (handle) => {
+                if (handle.kind === 'directory') return [handle.name, true, 0, 0];
+                const file = await handle.getFile().catch(() => null);
+                return [handle.name, false, file ? file.size : 0, file ? file.lastModified : 0];
+            })));
+        }
+        return JSON.stringify(out);
+    }""",
+)
+private external fun jsList(dir: JsAny): Promise<JsString>
+
+@JsFun("(dir, name) => dir.getDirectoryHandle(name)")
+private external fun jsSubfolder(dir: JsAny, name: String): Promise<JsAny>
+
+/** Anything but "not found" counts as taken, for example a folder with that name. */
+@JsFun(
+    """(dir, name) => dir.getFileHandle(name).then(() => true, (e) => {
+        if (e.name === 'NotFoundError') return false;
+        if (e.name === 'TypeMismatchError') return true;
+        throw e;
+    })""",
+)
+private external fun jsHasEntry(dir: JsAny, name: String): Promise<JsAny>
+
+/** `move` replaces an existing file without a word, so the name is checked right before. */
+@JsFun(
+    """async (dir, from, to) => {
+        const file = await dir.getFileHandle(from).catch((e) => {
+            throw e.name === 'NotFoundError' ? new Error('the item no longer exists') : e;
+        });
+        const taken = await dir.getFileHandle(to).then(() => true, (e) => {
+            if (e.name === 'NotFoundError') return false;
+            if (e.name === 'TypeMismatchError') return true;
+            if (e.name === 'TypeError') throw new Error("the browser does not allow the name '" + to + "'");
+            throw e;
+        });
+        if (taken) throw new Error("'" + to + "' already exists");
+        await file.move(to).catch((e) => {
+            if (e.name === 'NotAllowedError') throw new Error('the browser was not allowed to change files in this folder');
+            throw new Error(e.message || e.name);
+        });
+    }""",
+)
+private external fun jsRename(dir: JsAny, from: String, to: String): Promise<JsAny?>
+
+/**
+ * Folders on the device, reached through the File System Access API. The browser hands out handles
+ * instead of paths, so refs are made up here: `folder:1/Trips/IMG_1.jpg`. They end with the page.
+ */
+internal class LocalFolders : RenameOperations {
+    private val folders = HashMap<String, JsAny>()
+    private var opened = 0
+
+    val isSupported: Boolean = jsCanOpenFolders()
+
+    fun owns(ref: String) = ref.startsWith(PREFIX)
+
+    suspend fun pick(includeSubfolders: Boolean, onProgress: (Int) -> Unit): PickedSource? {
+        val handle = jsPickFolder().await<JsAny?>() ?: return null
+        val rootRef = "$PREFIX${++opened}"
+        folders[rootRef] = handle
+        return PickedSource(
+            rootRef = rootRef,
+            label = jsName(handle),
+            items = scan(rootRef, includeSubfolders, onProgress),
+            note = "The files on your device are renamed. Undo works until you close this page.",
+            canRenameFolders = false,
+        )
+    }
+
+    suspend fun scan(rootRef: String, includeSubfolders: Boolean, onProgress: (Int) -> Unit): List<FileItem> {
+        val items = mutableListOf<FileItem>()
+        val pending = ArrayDeque(listOf(rootRef to 0))
+        while (pending.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val (folderRef, depth) = pending.removeFirst()
+            val folder = folders[folderRef] ?: continue
+            val listing = try {
+                jsList(folder).await<JsString>().toString()
+            } catch (e: Throwable) {
+                currentCoroutineContext().ensureActive()
+                // Without its root there is nothing to show; a locked subfolder is just left out.
+                if (folderRef == rootRef) throw IllegalStateException("This folder can no longer be read. Open it again.") else continue
+            }
+            for (entry in Json.parseToJsonElement(listing).jsonArray) {
+                val (name, isDirectory, size, modified) = entry.jsonArray.map { it.jsonPrimitive }
+                val ref = "$folderRef/${name.content}"
+                val modifiedMillis = modified.double.toLong()
+                items += FileItem(
+                    id = ref,
+                    name = name.content,
+                    parentRef = folderRef,
+                    relativeParentPath = folderRef.removePrefix(rootRef).removePrefix("/"),
+                    isDirectory = isDirectory.boolean,
+                    isHidden = name.content.startsWith('.'),
+                    sizeBytes = size.double.toLong(),
+                    lastModifiedMillis = modifiedMillis,
+                    createdMillis = modifiedMillis,
+                    platformRef = ref,
+                    depth = depth,
+                )
+                if (isDirectory.boolean && includeSubfolders) {
+                    try {
+                        folders[ref] = jsSubfolder(folder, name.content).await()
+                        pending += ref to depth + 1
+                    } catch (_: Throwable) {
+                        // Listed, but its contents are out of reach.
+                        currentCoroutineContext().ensureActive()
+                    }
+                }
+            }
+            onProgress(items.size)
+        }
+        return items
+    }
+
+    override suspend fun rename(itemRef: String, newName: String): Result<String> = try {
+        val parentRef = itemRef.substringBeforeLast('/')
+        val folder = folders[parentRef] ?: error("the folder is no longer open")
+        jsRename(folder, itemRef.substringAfterLast('/'), newName).await<JsAny?>()
+        Result.success("$parentRef/$newName")
+    } catch (e: Throwable) {
+        Result.failure(e)
+    }
+
+    override suspend fun exists(itemRef: String): Boolean {
+        val folder = folders[itemRef.substringBeforeLast('/')] ?: return false
+        return try {
+            jsHasEntry(folder, itemRef.substringAfterLast('/')).await<JsAny>().toString() == "true"
+        } catch (_: Throwable) {
+            // Not readable is not the same as gone: the rename then fails and Undo stays available.
+            true
+        }
+    }
+
+    override suspend fun resolveChildRef(parentRef: String, name: String): String = "$parentRef/$name"
+
+    override suspend fun parentRefOf(itemRef: String): String = itemRef.substringBeforeLast('/')
+
+    private companion object {
+        const val PREFIX = "folder:"
+    }
+}

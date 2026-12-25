@@ -1,6 +1,7 @@
 package com.namecraft
 
 import com.namecraft.engine.RenameOperations
+import com.namecraft.model.RenameTarget
 import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
 import com.namecraft.platform.PlatformFileSystem
@@ -177,5 +178,29 @@ class ControllerTest {
         File(config, "presets.json").writeText("{broken")
         controller().savePreset("New")
         assertEquals("{broken", File(config, "presets_unreadable.json").readText())
+    }
+
+    @Test
+    fun foldersAreLeftAloneWhereTheyCannotBeRenamed() = runBlocking {
+        create("a.txt")
+        File(files, "sub").mkdirs()
+        val c = controller()
+        c.setTarget(RenameTarget.BOTH)
+        c.loadSource { sub, progress ->
+            DesktopFileSystem().loadDroppedFiles(listOf(files), sub, progress)?.copy(note = "Files only", canRenameFolders = false)
+        }
+        c.updateSimpleConfig { it.copy(prefix = "p_") }
+        val ready = c.settled { it.summary.changedCount > 0 }
+        assertEquals(listOf("a.txt"), ready.previewItems.map { it.item.name })
+        c.executeRename()
+        val done = c.settled { it.undoStack.size == 1 }
+        assertEquals(listOf("p_a.txt", "sub"), names())
+        // Both belong to the open folder and must survive the rescan and a change of its options.
+        assertEquals("Files only" to false, done.sourceNote to done.canRenameFolders)
+        c.setIncludeSubfolders(true)
+        assertEquals("Files only" to false, c.settled().let { it.sourceNote to it.canRenameFolders })
+
+        c.loadSource { sub, progress -> DesktopFileSystem().loadDroppedFiles(listOf(files), sub, progress) }
+        assertEquals(2, c.settled { it.canRenameFolders }.previewItems.size)
     }
 }
