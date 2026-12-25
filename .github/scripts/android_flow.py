@@ -98,9 +98,15 @@ def expect(names):
 ORIGINAL = ["IMG_1.jpg", "IMG_2.jpg", "notes.txt"]
 RENAMED = ["trip_" + name for name in ORIGINAL]
 
-# The launcher of a slow emulator may stop responding; its message would cover the app.
-shell("settings put global hide_error_dialogs 1")
 adb("install", "-r", "-g", APK)
+# Right after its start Android is still busy with itself, and everything on it seems to hang.
+settled = time.time() + 150
+while time.time() < settled:
+    load = float(shell("cat /proc/loadavg").split()[0])
+    if load < 4:
+        break
+    time.sleep(5)
+print("Load:", load)
 shell(f"rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {FOLDER} && for f in {' '.join(ORIGINAL)}; do echo $f > $f; done")
 # "am" reports errors in its output only.
 print("Start:", shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity 2>&1", check=False).split("\n"))
@@ -124,7 +130,11 @@ if find(lambda t: t == "Documents", 8) is None:
     if root is None:
         fail("no storage in the folder picker")
     tap(root)
-press("Documents")
+for attempt in range(3):
+    press("Documents")
+    # The list may still move while it loads, so the tap can miss.
+    if find(lambda t: t == "NcTest", 10) is not None:
+        break
 press("NcTest")
 snap("folder")
 confirm = find(lambda t: t.lower() in ("use this folder", "allow access to \"nctest\"", "select"), 10)
@@ -175,4 +185,8 @@ snap("undone")
 shell("settings put system font_scale 1.0")
 if not shell(f"pidof {APP}", check=False).strip():
     fail("the app is not running any more")
+shell(f"am force-stop {APP}")
+time.sleep(3)
+again = shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")
+print("Second start:", re.search(r"TotalTime: (\d+)", again).group(1), "ms")
 print("PASSED")
