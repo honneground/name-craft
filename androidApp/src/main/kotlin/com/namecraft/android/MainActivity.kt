@@ -1,6 +1,7 @@
 package com.namecraft.android
 
 import android.Manifest
+import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -13,14 +14,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
 import com.namecraft.App
 import com.namecraft.platform.AndroidFileSystemBridge
+import com.namecraft.platform.AndroidPickers
 import com.namecraft.platform.AndroidPlatformContext
 import com.namecraft.platform.AndroidStorage
 import com.namecraft.state.NameCraftController
@@ -28,10 +32,33 @@ import com.namecraft.ui.theme.isDarkTheme
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 
+/**
+ * What must outlive the activity. Android recreates that one for a new window size, font size or
+ * language, also while the folder picker is in front of it.
+ */
+class NameCraftSession(application: Application) : AndroidViewModel(application) {
+    private val scope = MainScope()
+    val fileSystem = AndroidFileSystemBridge(application)
+    val controller: NameCraftController
+
+    init {
+        AndroidPlatformContext.init(application)
+        controller = NameCraftController(scope, fileSystem, AndroidStorage(application))
+    }
+
+    override fun onCleared() = scope.cancel()
+}
+
 class MainActivity : ComponentActivity() {
-    private val appScope = MainScope()
-    private lateinit var fileSystemBridge: AndroidFileSystemBridge
-    private lateinit var controller: NameCraftController
+    private val session: NameCraftSession by viewModels()
+    private val fileSystemBridge get() = session.fileSystem
+    private val controller get() = session.controller
+
+    private val pickers = object : AndroidPickers {
+        override fun openTree() = openDocumentTreeLauncher.launch(null)
+        override fun openFiles() = openMultipleDocumentsLauncher.launch(arrayOf("*/*"))
+        override fun requestLegacyStoragePermission() = askForLegacyStorage()
+    }
 
     private val openDocumentTreeLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -65,37 +92,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        AndroidPlatformContext.init(applicationContext)
-        fileSystemBridge = AndroidFileSystemBridge(
-            context = applicationContext,
-            launchOpenTree = { openDocumentTreeLauncher.launch(null) },
-            launchOpenFiles = { openMultipleDocumentsLauncher.launch(arrayOf("*/*")) },
-            requestLegacyStoragePermission = {
-                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
-                    val perms = arrayOf(
-                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                    )
-                    val alreadyGranted = perms.all {
-                        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
-                    }
-                    if (alreadyGranted) {
-                        fileSystemBridge.deliverPermissionResult(true)
-                    } else {
-                        legacyStoragePermissionLauncher.launch(perms)
-                    }
-                } else {
-                    fileSystemBridge.deliverPermissionResult(true)
-                }
-            },
-        )
-
-        val storage = AndroidStorage(applicationContext)
-        controller = NameCraftController(
-            scope = appScope,
-            fileSystem = fileSystemBridge,
-            storage = storage,
-        )
+        fileSystemBridge.pickers = pickers
 
         setContent {
             val hasDynamicColors = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -119,8 +116,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun askForLegacyStorage() {
+        val permissions = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        val granted = Build.VERSION.SDK_INT > Build.VERSION_CODES.Q || permissions.all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (granted) fileSystemBridge.deliverPermissionResult(true) else legacyStoragePermissionLauncher.launch(permissions)
+    }
+
     override fun onDestroy() {
-        appScope.cancel()
+        // A new activity may already have taken over.
+        if (fileSystemBridge.pickers === pickers) fileSystemBridge.pickers = null
         super.onDestroy()
     }
 }

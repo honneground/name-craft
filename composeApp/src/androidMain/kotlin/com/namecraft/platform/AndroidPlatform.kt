@@ -142,12 +142,16 @@ class AndroidRenameOperations(
         if (itemRef.startsWith("content://")) null else File(itemRef).parent
 }
 
-class AndroidFileSystemBridge(
-    private val context: Context,
-    private val launchOpenTree: () -> Unit,
-    private val launchOpenFiles: () -> Unit,
-    private val requestLegacyStoragePermission: () -> Unit,
-) : PlatformFileSystem {
+/** The system dialogs, which only an activity can open. */
+interface AndroidPickers {
+    fun openTree()
+    fun openFiles()
+    fun requestLegacyStoragePermission()
+}
+
+class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem {
+    /** Set by the activity on screen; its answers arrive through the `deliver` functions. */
+    var pickers: AndroidPickers? = null
 
     override val info = PlatformInfo(
         kind = PlatformKind.ANDROID,
@@ -189,12 +193,12 @@ class AndroidFileSystemBridge(
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
             val permDeferred = CompletableDeferred<Boolean>()
             pendingPermission = permDeferred
-            requestLegacyStoragePermission()
+            (pickers ?: return null).requestLegacyStoragePermission()
             permDeferred.await()
         }
         val deferred = CompletableDeferred<Uri?>()
         pendingTree = deferred
-        launchOpenTree()
+        (pickers ?: return null).openTree()
         val treeUri = deferred.await() ?: return null
         val items = scanTreeUri(treeUri, includeSubfolders, onProgress)
         val label = resolveTreeLabel(treeUri)
@@ -211,7 +215,7 @@ class AndroidFileSystemBridge(
     ): PickedSource? {
         val deferred = CompletableDeferred<List<Uri>>()
         pendingFiles = deferred
-        launchOpenFiles()
+        (pickers ?: return null).openFiles()
         return readDocuments(deferred.await(), onProgress)
     }
 
