@@ -1,9 +1,13 @@
 package com.namecraft.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,15 +66,17 @@ import com.namecraft.model.UiDensity
 import com.namecraft.ui.theme.DiffColors
 import com.namecraft.ui.theme.LocalUi
 import com.namecraft.ui.theme.Palettes
+import com.namecraft.ui.theme.SwatchColors
 import com.namecraft.ui.theme.accentWithHue
 import com.namecraft.ui.theme.colorSchemeFor
 import com.namecraft.ui.theme.diffColorsFor
 import com.namecraft.ui.theme.hueOf
 import com.namecraft.ui.theme.isDarkTheme
 import com.namecraft.ui.theme.spectrum
+import com.namecraft.ui.theme.swatchFor
 import kotlin.math.roundToInt
 
-private const val PALETTE_COLUMNS = 4
+private const val PALETTE_COLUMNS = 3
 
 /** The colors the system offers, on platforms that have them. */
 class SystemColors(val light: ColorScheme, val dark: ColorScheme)
@@ -157,21 +165,21 @@ private fun PaletteCards(
     val cards = buildList<@Composable (Modifier) -> Unit> {
         if (systemColors != null) add { modifier ->
             val scheme = if (dark) systemColors.dark else systemColors.light
-            PaletteCard(SettingsStrings.SYSTEM_COLORS, scheme, null, fromSystem, modifier) {
+            val swatch = SwatchColors(systemColors.light.primary, scheme.inversePrimary, systemColors.light.primaryContainer)
+            PaletteCard(SettingsStrings.SYSTEM_COLORS, swatch, fromSystem, modifier) {
                 editing = false
                 onChange { it.copy(useSystemColors = true) }
             }
         }
         for (palette in Palettes) add { modifier ->
-            val scheme = remember(settings, dark) { colorSchemeFor(settings.copy(accent = palette.accent), dark) }
-            PaletteCard(palette.name, scheme, null, !fromSystem && !showEditor && settings.accent == palette.accent, modifier) {
+            val swatch = remember(palette) { swatchFor(palette.accent) }
+            PaletteCard(palette.name, swatch, !fromSystem && !showEditor && settings.accent == palette.accent, modifier) {
                 editing = false
                 onChange { it.copy(accent = palette.accent, useSystemColors = false) }
             }
         }
         add { modifier ->
-            val scheme = remember(settings, dark) { colorSchemeFor(settings, dark) }
-            PaletteCard(SettingsStrings.CUSTOM, scheme, HueRing, showEditor, modifier) {
+            PaletteCard(SettingsStrings.CUSTOM, null, showEditor, modifier) {
                 editing = true
                 onChange { it.copy(useSystemColors = false) }
             }
@@ -190,26 +198,30 @@ private fun PaletteCards(
 
 private val HueRing = Brush.sweepGradient(spectrum())
 
-/** Wears its own colors, so choosing means looking rather than reading. */
+/** A disc in the three tones of the palette, or in all hues when [swatch] is null. */
 @Composable
-private fun PaletteCard(
-    label: String,
-    scheme: ColorScheme,
-    brush: Brush?,
-    selected: Boolean,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    Card(label, selected, onClick, modifier) {
-        Box(Modifier.fillMaxWidth().height(46.dp).background(if (brush != null) scheme.surfaceContainerHigh else scheme.primaryContainer), contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .then(if (brush != null) Modifier.background(brush) else Modifier.background(scheme.primary)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(17.dp), tint = if (brush != null) Color.White else scheme.onPrimary)
+private fun PaletteCard(label: String, swatch: SwatchColors?, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Card(label, selected, onClick, modifier) { hovered ->
+        val scale by animateFloatAsState(if (hovered) 1.08f else 1f)
+        Box(Modifier.padding(top = 14.dp, bottom = 2.dp).size(54.dp).scale(scale), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.matchParentSize()) {
+                if (swatch == null) {
+                    drawCircle(HueRing)
+                } else {
+                    // Each one reaches a little under the next, so no background shows between them.
+                    drawArc(swatch.tint, startAngle = 134f, sweepAngle = 92f, useCenter = true)
+                    drawArc(swatch.companion, startAngle = 44f, sweepAngle = 91f, useCenter = true)
+                    drawArc(swatch.sample, startAngle = 225f, sweepAngle = 180f, useCenter = true)
+                }
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier.size(28.dp).clip(CircleShape).background(swatch?.sample ?: MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val check = if (swatch == null) MaterialTheme.colorScheme.onPrimary else Color.White
+                    Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = check)
+                }
             }
         }
     }
@@ -217,23 +229,38 @@ private fun PaletteCard(
 
 /** A picture with a name below it. */
 @Composable
-internal fun Card(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, picture: @Composable () -> Unit) {
-    val ui = LocalUi.current
+internal fun Card(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    picture: @Composable (hovered: Boolean) -> Unit,
+) {
+    val shape = LocalUi.current.cornerCard
     val colors = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val background by animateColorAsState(
+        when {
+            selected -> colors.primaryContainer
+            hovered -> lerp(colors.surfaceContainerLowest, colors.primaryContainer, 0.5f)
+            else -> colors.surfaceContainerLowest
+        },
+    )
     Column(
         modifier = modifier
-            .clip(ui.cornerLarge)
-            .background(if (selected) colors.primaryContainer else colors.surfaceContainerLowest)
-            .border(if (selected) 2.dp else 1.dp, if (selected) colors.primary else colors.outlineVariant, ui.cornerLarge)
-            .selectable(selected, role = Role.RadioButton, onClick = onClick),
+            .clip(shape)
+            .background(background)
+            .then(if (selected) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+            .selectable(selected, interactions, indication = null, role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        picture()
+        picture(hovered)
         Text(
             text = label,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 7.dp, bottom = 10.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -37,6 +37,8 @@ data class UiMetrics(
     val corner: RoundedCornerShape,
     val cornerSmall: RoundedCornerShape,
     val cornerLarge: RoundedCornerShape,
+    /** For cards that show a picture to choose from. */
+    val cornerCard: RoundedCornerShape,
     /** Font for file names and patterns. */
     val nameFont: FontFamily,
 )
@@ -50,11 +52,18 @@ private fun metricsFor(settings: AppSettings): UiMetrics {
     val corner = RoundedCornerShape(radius)
     val small = RoundedCornerShape(radius * 0.67f)
     val large = RoundedCornerShape(radius * 1.6f)
+    val card = RoundedCornerShape(
+        when (settings.corners) {
+            CornerStyle.SQUARE -> 0.dp
+            CornerStyle.ROUNDED -> 16.dp
+            CornerStyle.ROUND -> 24.dp
+        },
+    )
     val font = if (settings.monospacedNames) FontFamily.Monospace else FontFamily.Default
     return when (settings.density) {
-        UiDensity.COMPACT -> UiMetrics(28.dp, 3.dp, 6.dp, 10.dp, 12.dp, corner, small, large, font)
-        UiDensity.COMFORTABLE -> UiMetrics(34.dp, 7.dp, 8.dp, 16.dp, 16.dp, corner, small, large, font)
-        UiDensity.SPACIOUS -> UiMetrics(42.dp, 12.dp, 10.dp, 20.dp, 18.dp, corner, small, large, font)
+        UiDensity.COMPACT -> UiMetrics(28.dp, 3.dp, 6.dp, 10.dp, 12.dp, corner, small, large, card, font)
+        UiDensity.COMFORTABLE -> UiMetrics(34.dp, 7.dp, 8.dp, 16.dp, 16.dp, corner, small, large, card, font)
+        UiDensity.SPACIOUS -> UiMetrics(42.dp, 12.dp, 10.dp, 20.dp, 18.dp, corner, small, large, card, font)
     }
 }
 

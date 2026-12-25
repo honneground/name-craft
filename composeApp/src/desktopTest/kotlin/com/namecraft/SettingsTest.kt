@@ -70,6 +70,8 @@ class SettingsTest {
             assertEquals(ThemeMode.SYSTEM, themeMode)
             assertEquals(150, zoomPercent)
         }
+        File(config, "settings.json").writeText("""{"accent":${0x0F766E}}""")
+        assertEquals(0x12685C, controller().state.value.settings.accent)
         File(config, "settings.json").writeText("not json")
         assertEquals(AppSettings(), controller().state.value.settings)
     }

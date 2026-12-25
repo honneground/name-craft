@@ -92,7 +92,7 @@ data class AppSettings(
 ) {
     /** Repairs values that a hand-edited or damaged file could carry. */
     fun sanitized() = copy(
-        accent = accent and 0xFFFFFF,
+        accent = REPLACED_PRESETS[accent] ?: (accent and 0xFFFFFF),
         zoomPercent = zoomPercent.coerceIn(ZOOM_STEPS.first(), ZOOM_STEPS.last()),
         undoLimit = undoLimit.coerceIn(UNDO_LIMITS.first(), UNDO_LIMITS.last()),
         windowWidth = windowWidth.coerceIn(480, 10_000),
@@ -110,8 +110,19 @@ data class AppSettings(
     )
 
     companion object {
-        const val DEFAULT_ACCENT = 0x2457F0
+        const val DEFAULT_ACCENT = 0x2159B0
         val ZOOM_STEPS = listOf(80, 90, 100, 110, 125, 150)
+        /** Presets of the first version with settings; whoever chose one gets its successor. */
+        private val REPLACED_PRESETS = mapOf(
+            0x2457F0 to DEFAULT_ACCENT,
+            0x0F766E to 0x12685C,
+            0x2F7D32 to 0x3D7440,
+            0x6D28D9 to 0x6A509C,
+            0xBE185D to 0xA34468,
+            0xB45309 to 0x96590F,
+            0x52525B to 0x4A586C,
+        )
+
         val UNDO_LIMITS = listOf(5, 20, 50, 100)
     }
 }

@@ -147,8 +147,8 @@ class UiSmokeTest {
         render("settings-narrow", c, 400, 860)
         // Opens the fine-tuning options and the custom color, then picks another palette.
         c.setThemeMode(ThemeMode.LIGHT)
-        render("settings-custom", c, height = 1000, clicks = listOf(Offset(340f, 465f), Offset(200f, 521f), Offset(200f, 580f)))
-        render("settings-lagoon", c, clicks = listOf(Offset(152f, 375f)))
+        render("settings-custom", c, height = 1000, clicks = listOf(Offset(330f, 620f), Offset(200f, 700f)))
+        render("settings-lagoon", c, clicks = listOf(Offset(200f, 385f)))
         // Text that forgets its color turns black, which nobody can read on a dark background.
         val dark = ImageIO.read(File(output, "settings-appearance-dark.png"))
         val title = (24..110).flatMap { x -> (90..125).map { y -> dark.getRGB(x, y) and 0xFF } }
