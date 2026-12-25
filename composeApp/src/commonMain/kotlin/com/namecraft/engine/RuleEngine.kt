@@ -32,9 +32,10 @@ object RuleEngine {
     private val illegalCharsRegex = Regex("""[<>:"/\\|?*\u0000-\u001F]""")
     private val multipleSpacesRegex = Regex(""" {2,}""")
     private val roundBracketRegex = Regex("""\([^)]*\)""")
-    private val squareBracketRegex = Regex("""\[[^]]*]""")
-    private val curlyBracketRegex = Regex("""\{[^}]*}""")
-    private val allBracketRegex = Regex("""\([^)]*\)|\[[^]]*]|\{[^}]*}""")
+    private val squareBracketRegex = Regex("""\[[^\]]*\]""")
+    // Android crashes on closing brackets that are not escaped; the other platforms accept them.
+    private val curlyBracketRegex = Regex("""\{[^\}]*\}""")
+    private val allBracketRegex = Regex("""\([^)]*\)|\[[^\]]*\]|\{[^\}]*\}""")
 
     /**
      * Pre-compiles regex rules once per preview pass so applying rules to 10,000 items
