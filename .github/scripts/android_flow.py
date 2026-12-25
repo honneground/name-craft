@@ -56,7 +56,9 @@ def tap(node):
 def fail(reason):
     snap("failed")
     print("On screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")])
-    print(adb("logcat", "-d", "-t", "400", "AndroidRuntime:E", "System.err:W", "*:S", check=False))
+    print("Crashes:", adb("logcat", "-b", "crash", "-d", check=False)[-6000:])
+    print("Process:", shell(f"pidof {APP}", check=False), shell("dumpsys activity activities | grep -E 'topResumed|Hist|mResumed' | head -20", check=False))
+    open(f"{OUT}/logcat.txt", "w", encoding="utf-8").write(adb("logcat", "-d", check=False))
     raise SystemExit(f"FAILED: {reason}")
 
 
@@ -112,9 +114,12 @@ confirm = find(lambda t: t.lower() in ("use this folder", "allow access to \"nct
 if confirm is None:
     fail("the folder cannot be chosen")
 tap(confirm)
+time.sleep(1)
+snap("consent")
 allow = find(lambda t: t.lower() == "allow", 5)
 if allow is not None:
     tap(allow)
+snap("chosen")
 if find(lambda t: "IMG_1" in t) is None:
     fail("the files are not listed")
 snap("opened")

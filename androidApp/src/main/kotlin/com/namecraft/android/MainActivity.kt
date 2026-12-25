@@ -2,6 +2,7 @@ package com.namecraft.android
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -49,6 +50,13 @@ class NameCraftSession(application: Application) : AndroidViewModel(application)
     override fun onCleared() = scope.cancel()
 }
 
+/** Up to Android 9 the picker hides the internal storage, and with it most folders, unless asked to show it. */
+private class OpenFolder : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(context: Context, input: Uri?): Intent = super.createIntent(context, input)
+        .putExtra("android.provider.extra.SHOW_ADVANCED", true)
+        .putExtra("android.content.extra.SHOW_ADVANCED", true)
+}
+
 class MainActivity : ComponentActivity() {
     private val session: NameCraftSession by viewModels()
     private val fileSystemBridge get() = session.fileSystem
@@ -60,9 +68,7 @@ class MainActivity : ComponentActivity() {
         override fun requestLegacyStoragePermission() = askForLegacyStorage()
     }
 
-    private val openDocumentTreeLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri: Uri? ->
+    private val openDocumentTreeLauncher = registerForActivityResult(OpenFolder()) { uri: Uri? ->
         if (uri != null) {
             try {
                 val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or

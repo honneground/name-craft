@@ -98,6 +98,8 @@ fun App(
     val strings = EnglishStrings
     val snackbar = remember { SnackbarHostState() }
     var compactTab by remember { mutableStateOf(0) }
+    // Whoever opens a folder wants to see what is in it.
+    LaunchedEffect(state.rootRef) { if (state.rootRef != null && !state.platformInfo.isDemoSandbox) compactTab = 1 }
 
     val systemColors = remember(dynamicLightColorScheme, dynamicDarkColorScheme) {
         if (dynamicLightColorScheme == null || dynamicDarkColorScheme == null) null
