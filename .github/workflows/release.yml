@@ -220,6 +220,12 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           script: python3 .github/scripts/android_flow.py apk/*.apk android-check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-android
+          path: android-check
+          retention-days: 7
 
   web:
     name: Web (Kotlin/Wasm PWA)

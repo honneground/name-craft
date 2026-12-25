@@ -66,7 +66,11 @@ def fail(reason):
     print("On screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")])
     print("Crashes:", adb("logcat", "-b", "crash", "-d", check=False)[-6000:])
     print("Process:", shell(f"pidof {APP}", check=False), shell("dumpsys activity activities | grep -E 'topResumed|Hist|mResumed' | head -20", check=False))
-    open(f"{OUT}/logcat.txt", "w", encoding="utf-8").write(adb("logcat", "-d", check=False))
+    log = adb("logcat", "-b", "all", "-d", check=False)
+    open(f"{OUT}/logcat.txt", "w", encoding="utf-8").write(log)
+    print("About the app:")
+    for line in [l for l in log.splitlines() if APP in l and re.search("kill|died|stop|crash|start proc", l, re.I)][-25:]:
+        print("  ", line[:300])
     raise SystemExit(f"FAILED: {reason}")
 
 
@@ -98,7 +102,8 @@ RENAMED = ["trip_" + name for name in ORIGINAL]
 shell("settings put global hide_error_dialogs 1")
 adb("install", "-r", "-g", APK)
 shell(f"rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {FOLDER} && for f in {' '.join(ORIGINAL)}; do echo $f > $f; done")
-shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")
+# "am" reports errors in its output only.
+print("Start:", shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity 2>&1", check=False).split("\n"))
 time.sleep(6)
 snap("start")
 
