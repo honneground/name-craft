@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Preview
@@ -60,10 +61,10 @@ import com.namecraft.ui.components.ActivityLogDialog
 import com.namecraft.ui.components.AdvancedRulesPanel
 import com.namecraft.ui.components.AppButton
 import com.namecraft.ui.components.BrandMark
+import com.namecraft.ui.components.ButtonKind
 import com.namecraft.ui.components.ConfirmDialog
 import com.namecraft.ui.components.IconAction
 import com.namecraft.ui.components.PreviewPane
-import com.namecraft.ui.components.Segmented
 import com.namecraft.ui.components.SettingsPage
 import com.namecraft.ui.components.SettingsPanel
 import com.namecraft.ui.components.SimpleRulesPanel
@@ -196,6 +197,9 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
     ) {
         BrandMark(Modifier.size(28.dp))
         if (isWide) Text(s.appName, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.titleMedium)
+        if (isWide && state.rootLabel != null) {
+            Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        }
         Text(
             text = state.rootLabel ?: if (isWide) s.noFolderSelected else s.appName,
             modifier = Modifier.weight(1f),
@@ -228,13 +232,19 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
     val s = LocalAppStrings.current
     val ui = LocalUi.current
     Column(modifier) {
-        Segmented(
-            options = listOf(EditorMode.SIMPLE, EditorMode.ADVANCED),
-            selected = state.editorMode,
-            onSelect = controller::setEditorMode,
-            labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = ui.inset + ui.edge, end = ui.edge),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(s.tabRules, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            // Most people pick one mode and stay with it, so changing it does not need to stand out.
+            val other = if (state.editorMode == EditorMode.SIMPLE) EditorMode.ADVANCED else EditorMode.SIMPLE
+            AppButton(
+                text = if (other == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced,
+                onClick = { controller.setEditorMode(other) },
+                kind = ButtonKind.PLAIN,
+            )
+        }
         val content = Modifier.weight(1f).fillMaxWidth()
         when (state.editorMode) {
             EditorMode.SIMPLE -> SimpleRulesPanel(
