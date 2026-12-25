@@ -199,7 +199,8 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
             Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
         }
         Text(
-            text = state.rootLabel ?: if (isWide) s.noFolderSelected else s.appName,
+            // A phone has no room for the path, and the folder itself comes last in it.
+            text = state.rootLabel?.let { if (isWide) it else it.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\') } ?: if (isWide) s.noFolderSelected else s.appName,
             modifier = Modifier.weight(1f),
             style = if (isWide) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
             color = if (isWide) colors.onSurfaceVariant else colors.onSurface,
