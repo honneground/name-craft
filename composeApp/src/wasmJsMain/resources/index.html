@@ -18,7 +18,20 @@
 </head>
 <body>
     <div id="ComposeTarget"></div>
-    <script type="application/javascript" src="./composeApp.js"></script>
+    <script>
+        // GitHub Pages lets browsers reuse this file for ten minutes. Asking the server first shows a
+        // deployment at once; an unchanged file is not downloaded again. The service worker does the
+        // same where there is one.
+        (function () {
+            function start() {
+                var script = document.createElement("script");
+                script.src = "./composeApp.js";
+                document.body.appendChild(script);
+            }
+            if (navigator.serviceWorker && navigator.serviceWorker.controller) start();
+            else fetch("./composeApp.js", { cache: "no-cache" }).then(function (r) { return r.blob(); }).then(start, start);
+        })();
+    </script>
     <script>
         if ("serviceWorker" in navigator) {
             window.addEventListener("load", function () {
