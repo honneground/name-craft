@@ -26,6 +26,10 @@ private const val ORANGE = 55.0
 private const val AMBER = 75.0
 
 /**
+ * Containers ([ColorScheme.surfaceBright]) lie on the window ([ColorScheme.surfaceContainer]), and
+ * controls inside a container take the color of the window again. The roles are chosen so that the
+ * same holds for the schemes Android derives from the wallpaper.
+ *
  * Builds the whole scheme from the accent and the appearance settings. Text colors are pushed
  * until they reach a readable contrast, so no accent can make the interface illegible.
  */
@@ -43,9 +47,9 @@ fun colorSchemeFor(settings: AppSettings, dark: Boolean): ColorScheme {
 private fun lightScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> Color): ColorScheme {
     val high = settings.highContrast
     val target = if (high) 7.0 else 4.6
-    val sidebar = gray(0.972)
-    val primary = darkenUntil(accent, target, listOf(sidebar, Color.White))
-    val error = darkenUntil(Oklch(0.55, 0.2, RED), target, listOf(sidebar, Color.White))
+    val window = gray(0.95)
+    val primary = darkenUntil(accent, target, listOf(window, Color.White))
+    val error = darkenUntil(Oklch(0.55, 0.2, RED), target, listOf(window, Color.White))
     val onSurface = gray(if (high) 0.12 else 0.23)
     val onSurfaceVariant = gray(if (high) 0.33 else 0.47)
     return lightColorScheme(
@@ -56,7 +60,7 @@ private fun lightScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> 
         inversePrimary = Oklch(0.8, minOf(accent.c, 0.12), accent.h).toColor(),
         secondary = onSurfaceVariant,
         onSecondary = Color.White,
-        secondaryContainer = gray(0.925),
+        secondaryContainer = Oklch(0.90, minOf(accent.c, 0.036), accent.h).toColor(),
         onSecondaryContainer = onSurface,
         tertiary = Oklch(0.66, 0.13, AMBER).toColor(),
         onTertiary = Color.White,
@@ -66,9 +70,9 @@ private fun lightScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> 
         onError = Color.White,
         errorContainer = Oklch(0.94, 0.035, RED).toColor(),
         onErrorContainer = Oklch(0.36, 0.13, RED).toColor(),
-        background = sidebar,
+        background = window,
         onBackground = onSurface,
-        surface = sidebar,
+        surface = window,
         onSurface = onSurface,
         surfaceVariant = gray(0.935),
         onSurfaceVariant = onSurfaceVariant,
@@ -76,8 +80,8 @@ private fun lightScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> 
         inverseSurface = gray(0.27),
         inverseOnSurface = gray(0.97),
         surfaceContainerLowest = gray(1.0),
-        surfaceContainerLow = sidebar,
-        surfaceContainer = gray(0.955),
+        surfaceContainerLow = gray(0.972),
+        surfaceContainer = window,
         surfaceContainerHigh = gray(0.93),
         surfaceContainerHighest = gray(0.90),
         surfaceBright = gray(1.0),
@@ -97,8 +101,8 @@ private fun darkScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> C
     // Steps up from pure black have to be larger to be visible at all.
     val black = settings.darkStyle == DarkStyle.BLACK
     fun step(l: Double) = gray(if (black) 0.12 + l else base + l)
-    val list = if (black) Color.Black else gray(base)
-    val sidebar = step(0.03)
+    val window = if (black) Color.Black else gray(base)
+    val card = step(0.055)
     val raised = step(0.10)
     val target = if (high) 7.5 else 4.8
     val primary = lightenUntil(Oklch(maxOf(accent.l, 0.68), minOf(accent.c, 0.16), accent.h), target, raised)
@@ -113,7 +117,7 @@ private fun darkScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> C
         inversePrimary = Oklch(0.45, minOf(accent.c, 0.16), accent.h).toColor(),
         secondary = onSurfaceVariant,
         onSecondary = gray(0.2),
-        secondaryContainer = step(0.12),
+        secondaryContainer = Oklch(0.35, minOf(accent.c, 0.045), accent.h).toColor(),
         onSecondaryContainer = onSurface,
         tertiary = Oklch(0.78, 0.11, AMBER).toColor(),
         onTertiary = gray(0.2),
@@ -123,23 +127,23 @@ private fun darkScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> C
         onError = Oklch(0.2, 0.06, RED).toColor(),
         errorContainer = Oklch(0.33, 0.08, RED).toColor(),
         onErrorContainer = Oklch(0.92, 0.04, RED).toColor(),
-        background = sidebar,
+        background = window,
         onBackground = onSurface,
-        surface = sidebar,
+        surface = window,
         onSurface = onSurface,
         surfaceVariant = step(0.09),
         onSurfaceVariant = onSurfaceVariant,
         surfaceTint = primary,
         inverseSurface = gray(0.92),
         inverseOnSurface = gray(0.2),
-        surfaceContainerLowest = list,
-        surfaceContainerLow = sidebar,
-        surfaceContainer = step(0.055),
+        surfaceContainerLowest = window,
+        surfaceContainerLow = step(0.03),
+        surfaceContainer = window,
         surfaceContainerHigh = step(0.075),
         surfaceContainerHighest = raised,
-        surfaceBright = raised,
-        surfaceDim = list,
-        outline = step(if (high) 0.42 else 0.24),
+        surfaceBright = card,
+        surfaceDim = window,
+        outline = step(if (high) 0.42 else 0.32),
         outlineVariant = step(if (high) 0.28 else 0.11),
     )
 }

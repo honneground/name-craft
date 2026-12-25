@@ -9,10 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.model.CaseMode
 import com.namecraft.model.InsertPosition
@@ -30,23 +29,23 @@ fun SimpleRulesPanel(
     val ui = LocalUi.current
     Column(
         modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = ui.edge, vertical = ui.section),
-        verticalArrangement = Arrangement.spacedBy(ui.section),
+            .padding(horizontal = ui.edge, vertical = ui.gap)
+            // Scrolls out of sight behind the same round corners as the containers in it.
+            .clip(ui.shapes.panel)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(ui.gap),
     ) {
         Section(s.simpleFindReplace) {
             NameField(s.simpleFindLabel, config.find) { v -> onUpdate { it.copy(find = v) } }
             NameField(s.simpleReplaceLabel, config.replace) { v -> onUpdate { it.copy(replace = v) } }
             CheckOption(s.matchCase, config.caseSensitive, { v -> onUpdate { it.copy(caseSensitive = v) } })
         }
-        Divider()
         Section(s.simplePrefixSuffix) {
             Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
                 NameField(s.prefixLabel, config.prefix, Modifier.weight(1f)) { v -> onUpdate { it.copy(prefix = v) } }
                 NameField(s.suffixLabel, config.suffix, Modifier.weight(1f)) { v -> onUpdate { it.copy(suffix = v) } }
             }
         }
-        Divider()
         Section(
             title = s.simpleNumbering,
             trailing = {
@@ -82,7 +81,6 @@ fun SimpleRulesPanel(
                 )
             }
         }
-        Divider()
         Section(s.simpleCaseClean) {
             Segmented(
                 options = listOf<CaseMode?>(null, CaseMode.LOWER, CaseMode.UPPER, CaseMode.TITLE),
@@ -122,6 +120,3 @@ private fun NameField(
     clearable = clearable,
     isName = true,
 )
-
-@Composable
-private fun Divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

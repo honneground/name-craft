@@ -22,9 +22,9 @@ class ThemeContrastTest {
             for (dark in listOf(false, true)) {
                 val settings = AppSettings(accent = accent, surfaceTint = tint, darkStyle = style, highContrast = high)
                 val c = colorSchemeFor(settings, dark)
-                val surfaces = listOf(c.surface, c.surfaceContainerLowest, c.surfaceContainer, c.surfaceContainerHigh)
+                val surfaces = listOf(c.surface, c.surfaceBright, c.surfaceContainer, c.surfaceContainerHigh)
                 val pairs = surfaces.flatMap { listOf(c.onSurface to it, c.onSurfaceVariant to it) } +
-                    listOf(c.surface, c.surfaceContainerLowest).flatMap { listOf(c.primary to it, c.error to it) } +
+                    listOf(c.surface, c.surfaceBright).flatMap { listOf(c.primary to it, c.error to it) } +
                     listOf(
                         c.onPrimary to c.primary,
                         c.onError to c.error,
@@ -47,7 +47,7 @@ class ThemeContrastTest {
         for (accent in accents) for (palette in ChangePalette.entries) for (style in DarkStyle.entries) for (dark in listOf(false, true)) {
             val settings = AppSettings(accent = accent, changePalette = palette, darkStyle = style)
             val d = diffColorsFor(settings, dark)
-            val list = colorSchemeFor(settings, dark).surfaceContainerLowest
+            val list = colorSchemeFor(settings, dark).surfaceBright
             for ((text, background) in listOf(
                 d.addedFg to d.addedBg, d.removedFg to d.removedBg, d.addedFg to list, d.removedFg to list, d.warningFg to list,
             )) {

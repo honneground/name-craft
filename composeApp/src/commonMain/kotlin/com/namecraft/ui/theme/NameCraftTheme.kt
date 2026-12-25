@@ -26,44 +26,52 @@ import com.namecraft.model.CornerStyle
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.UiDensity
 
-/** Sizes that follow the density and corner settings. Components use these, not their own numbers. */
+/** Sizes and shapes that follow the density and corner settings. Components use these, not their own numbers. */
 @Immutable
 data class UiMetrics(
     val control: Dp,
     val rowPadding: Dp,
     val gap: Dp,
     val section: Dp,
+    /** Between the window and its containers. */
     val edge: Dp,
-    val corner: RoundedCornerShape,
-    val cornerSmall: RoundedCornerShape,
-    val cornerLarge: RoundedCornerShape,
-    /** For cards that show a picture to choose from. */
-    val cornerCard: RoundedCornerShape,
+    /** Inside a container. */
+    val inset: Dp,
+    val shapes: UiShapes,
     /** Font for file names and patterns. */
     val nameFont: FontFamily,
 )
 
+/**
+ * The shape scale of Material 3 Expressive: full rounding for what is pressed, large rounding for
+ * containers, and small rounding only where two parts of one group meet.
+ */
+@Immutable
+class UiShapes(private val button: Dp, field: Dp, val joint: Dp, card: Dp, panel: Dp, val menu: Dp, dialog: Dp) {
+    val field = RoundedCornerShape(field)
+    val inner = RoundedCornerShape(joint)
+    val card = RoundedCornerShape(card)
+    val panel = RoundedCornerShape(panel)
+    val menuShape = RoundedCornerShape(menu)
+    val dialog = RoundedCornerShape(dialog)
+
+    /** Never more than half the height, so the corner can be animated. */
+    fun buttonRadius(height: Dp): Dp = minOf(button, height / 2)
+
+    fun button(height: Dp) = RoundedCornerShape(buttonRadius(height))
+}
+
 private fun metricsFor(settings: AppSettings): UiMetrics {
-    val radius = when (settings.corners) {
-        CornerStyle.SQUARE -> 0.dp
-        CornerStyle.ROUNDED -> 6.dp
-        CornerStyle.ROUND -> 14.dp
+    val shapes = when (settings.corners) {
+        CornerStyle.SQUARE -> UiShapes(button = 5.dp, field = 5.dp, joint = 2.dp, card = 6.dp, panel = 6.dp, menu = 5.dp, dialog = 8.dp)
+        CornerStyle.ROUNDED -> UiShapes(button = 100.dp, field = 13.dp, joint = 5.dp, card = 20.dp, panel = 22.dp, menu = 14.dp, dialog = 28.dp)
+        CornerStyle.ROUND -> UiShapes(button = 100.dp, field = 22.dp, joint = 8.dp, card = 28.dp, panel = 32.dp, menu = 20.dp, dialog = 36.dp)
     }
-    val corner = RoundedCornerShape(radius)
-    val small = RoundedCornerShape(radius * 0.67f)
-    val large = RoundedCornerShape(radius * 1.6f)
-    val card = RoundedCornerShape(
-        when (settings.corners) {
-            CornerStyle.SQUARE -> 0.dp
-            CornerStyle.ROUNDED -> 16.dp
-            CornerStyle.ROUND -> 24.dp
-        },
-    )
     val font = if (settings.monospacedNames) FontFamily.Monospace else FontFamily.Default
     return when (settings.density) {
-        UiDensity.COMPACT -> UiMetrics(28.dp, 3.dp, 6.dp, 10.dp, 12.dp, corner, small, large, card, font)
-        UiDensity.COMFORTABLE -> UiMetrics(34.dp, 7.dp, 8.dp, 16.dp, 16.dp, corner, small, large, card, font)
-        UiDensity.SPACIOUS -> UiMetrics(42.dp, 12.dp, 10.dp, 20.dp, 18.dp, corner, small, large, card, font)
+        UiDensity.COMPACT -> UiMetrics(30.dp, 3.dp, 6.dp, 10.dp, 8.dp, 12.dp, shapes, font)
+        UiDensity.COMFORTABLE -> UiMetrics(36.dp, 7.dp, 8.dp, 14.dp, 12.dp, 16.dp, shapes, font)
+        UiDensity.SPACIOUS -> UiMetrics(44.dp, 12.dp, 10.dp, 18.dp, 16.dp, 20.dp, shapes, font)
     }
 }
 
@@ -75,8 +83,8 @@ private val AppTypography: Typography = run {
     fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
         TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
     Typography(
-        headlineSmall = style(20, 26, FontWeight.SemiBold),
-        titleLarge = style(18, 24, FontWeight.SemiBold),
+        headlineSmall = style(24, 30, FontWeight.SemiBold),
+        titleLarge = style(20, 26, FontWeight.SemiBold),
         titleMedium = style(15, 20, FontWeight.SemiBold),
         titleSmall = style(13, 18, FontWeight.SemiBold),
         bodyLarge = style(14, 20),
@@ -126,11 +134,11 @@ fun NameCraftTheme(
             colorScheme = colors,
             typography = AppTypography,
             shapes = Shapes(
-                extraSmall = metrics.cornerSmall,
-                small = metrics.corner,
-                medium = metrics.corner,
-                large = metrics.cornerLarge,
-                extraLarge = metrics.cornerLarge,
+                extraSmall = metrics.shapes.menuShape,
+                small = metrics.shapes.menuShape,
+                medium = metrics.shapes.card,
+                large = metrics.shapes.panel,
+                extraLarge = metrics.shapes.dialog,
             ),
         ) {
             // Without a Surface around it, text would default to black.

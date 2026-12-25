@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -88,10 +89,17 @@ class SystemColors(val light: ColorScheme, val dark: ColorScheme)
 @Composable
 internal fun AppearancePage(settings: AppSettings, systemColors: SystemColors?, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val dark = isDarkTheme(settings)
-    Section(SettingsStrings.THEME) { ThemeCards(settings, systemColors, onChange) }
-    Section(SettingsStrings.COLORS) { PaletteCards(settings, systemColors, dark, onChange) }
+    CardGroup(SettingsStrings.THEME) { ThemeCards(settings, systemColors, onChange) }
+    CardGroup(SettingsStrings.COLORS) { PaletteCards(settings, systemColors, dark, onChange) }
     FineTuning(settings, systemColors != null && settings.useSystemColors, onChange)
 }
+
+@Composable
+private fun CardGroup(title: String, content: @Composable ColumnScope.() -> Unit) =
+    Column(verticalArrangement = Arrangement.spacedBy(LocalUi.current.gap)) {
+        GroupTitle(title)
+        content()
+    }
 
 @Composable
 private fun ThemeCards(settings: AppSettings, systemColors: SystemColors?, onChange: ((AppSettings) -> AppSettings) -> Unit) {
@@ -131,23 +139,22 @@ private fun ThemeCards(settings: AppSettings, systemColors: SystemColors?, onCha
 private fun DrawScope.miniature(c: ColorScheme, diff: DiffColors) {
     val w = size.width
     val h = size.height
-    val split = w * 0.34f
     val bar = h * 0.055f
-    fun bar(color: Color, x: Float, y: Float, width: Float, height: Float = bar) =
-        drawRoundRect(color, Offset(x, y), Size(width, height), CornerRadius(height / 3))
+    fun box(color: Color, x: Float, y: Float, width: Float, height: Float, radius: Float = height / 2) =
+        drawRoundRect(color, Offset(x, y), Size(width, height), CornerRadius(radius))
 
-    drawRect(c.surfaceContainerLow)
-    drawRect(c.surfaceContainerLowest, Offset(split, 0f), Size(w - split, h))
-    drawLine(c.outlineVariant, Offset(split, 0f), Offset(split, h), strokeWidth = 1.dp.toPx())
-    bar(c.primaryContainer, w * 0.06f, h * 0.12f, w * 0.22f, h * 0.13f)
-    for (i in 0..1) bar(c.outline, w * 0.06f, h * (0.38f + i * 0.16f), w * (0.22f - i * 0.06f))
+    drawRect(c.surfaceContainer)
+    box(c.primary, w * 0.06f, h * 0.10f, w * 0.27f, h * 0.13f)
+    box(c.surfaceBright, w * 0.06f, h * 0.29f, w * 0.27f, h * 0.59f, h * 0.09f)
+    for (i in 0..1) box(c.outline, w * 0.10f, h * (0.41f + i * 0.16f), w * (0.17f - i * 0.05f), bar)
+    box(c.surfaceBright, w * 0.38f, h * 0.10f, w * 0.56f, h * 0.57f, h * 0.09f)
     for (i in 0..2) {
-        val y = h * (0.15f + i * 0.18f)
-        bar(c.onSurfaceVariant, w * 0.42f, y, w * 0.18f)
-        bar(diff.addedBg, w * 0.67f, y - bar * 0.7f, w * 0.13f, bar * 2.4f)
-        bar(c.onSurfaceVariant, w * 0.82f, y, w * 0.11f)
+        val y = h * (0.20f + i * 0.165f)
+        box(c.onSurfaceVariant, w * 0.44f, y, w * 0.15f, bar)
+        box(diff.addedBg, w * 0.65f, y - bar * 0.7f, w * 0.12f, bar * 2.4f)
+        box(c.onSurfaceVariant, w * 0.79f, y, w * 0.09f, bar)
     }
-    bar(c.primary, w * 0.68f, h * 0.76f, w * 0.25f, h * 0.14f)
+    box(c.primary, w * 0.66f, h * 0.74f, w * 0.28f, h * 0.15f)
 }
 
 @Composable
@@ -204,7 +211,10 @@ private fun PaletteCard(label: String, swatch: SwatchColors?, selected: Boolean,
     Card(label, selected, onClick, modifier) { hovered ->
         val scale by animateFloatAsState(if (hovered) 1.08f else 1f)
         Box(Modifier.padding(top = 14.dp, bottom = 2.dp).size(54.dp).scale(scale), contentAlignment = Alignment.Center) {
+            val ring = MaterialTheme.colorScheme.surfaceBright
             Canvas(Modifier.matchParentSize()) {
+                // Keeps the pale tint apart from the background of the chosen card.
+                if (selected) drawCircle(ring, radius = size.minDimension / 2 + 3.dp.toPx())
                 if (swatch == null) {
                     drawCircle(HueRing)
                 } else {
@@ -236,15 +246,15 @@ internal fun Card(
     modifier: Modifier = Modifier,
     picture: @Composable (hovered: Boolean) -> Unit,
 ) {
-    val shape = LocalUi.current.cornerCard
+    val shape = LocalUi.current.shapes.card
     val colors = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val background by animateColorAsState(
         when {
             selected -> colors.primaryContainer
-            hovered -> lerp(colors.surfaceContainerLowest, colors.primaryContainer, 0.5f)
-            else -> colors.surfaceContainerLowest
+            hovered -> lerp(colors.surfaceBright, colors.primaryContainer, 0.5f)
+            else -> colors.surfaceBright
         },
     )
     Column(
@@ -325,64 +335,58 @@ private fun HexField(rgb: Int, onChange: (Int) -> Unit) {
 @Composable
 private fun FineTuning(settings: AppSettings, usesSystemColors: Boolean, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val ui = LocalUi.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(ui.corner)
-            .clickable(role = Role.Button) { open = !open }
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(SettingsStrings.FINE_TUNING, style = MaterialTheme.typography.titleSmall)
-            if (!open) FieldLabel(SettingsStrings.FINE_TUNING_HINT)
-        }
-        Icon(
-            imageVector = if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    if (!open) return
-
-    ChoiceSetting(SettingsStrings.ZOOM, null, AppSettings.ZOOM_STEPS, settings.zoomPercent, { "$it%" }) { v ->
-        onChange { it.copy(zoomPercent = v) }
-    }
-    ChoiceSetting(SettingsStrings.DENSITY, null, UiDensity.entries, settings.density, {
-        when (it) {
-            UiDensity.COMPACT -> "Compact"
-            UiDensity.COMFORTABLE -> "Normal"
-            UiDensity.SPACIOUS -> "Spacious"
-        }
-    }) { v -> onChange { it.copy(density = v) } }
-    ChoiceSetting(SettingsStrings.CORNERS, null, CornerStyle.entries, settings.corners, {
-        when (it) {
-            CornerStyle.SQUARE -> "Square"
-            CornerStyle.ROUNDED -> "Rounded"
-            CornerStyle.ROUND -> "Round"
-        }
-    }) { v -> onChange { it.copy(corners = v) } }
-    // The system supplies complete schemes, which these would not affect.
-    if (usesSystemColors) return
-    if (settings.themeMode != ThemeMode.LIGHT) {
-        ChoiceSetting(SettingsStrings.DARK_STYLE, SettingsStrings.DARK_STYLE_HINT, DarkStyle.entries, settings.darkStyle, {
-            when (it) {
-                DarkStyle.DIM -> "Dim"
-                DarkStyle.DARK -> "Dark"
-                DarkStyle.BLACK -> "Black"
+    SettingsGroup(null) {
+        Segment(Modifier.clickable(role = Role.Button) { open = !open }) {
+            Column(Modifier.weight(1f)) {
+                Text(SettingsStrings.FINE_TUNING, style = MaterialTheme.typography.titleSmall)
+                if (!open) FieldLabel(SettingsStrings.FINE_TUNING_HINT)
             }
-        }) { v -> onChange { it.copy(darkStyle = v) } }
-    }
-    ChoiceSetting(SettingsStrings.TINT, null, SurfaceTint.entries, settings.surfaceTint, {
-        when (it) {
-            SurfaceTint.NEUTRAL -> "None"
-            SurfaceTint.SUBTLE -> "Subtle"
-            SurfaceTint.STRONG -> "Strong"
+            Icon(
+                imageVector = if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-    }) { v -> onChange { it.copy(surfaceTint = v) } }
-    SwitchSetting(SettingsStrings.CONTRAST, SettingsStrings.CONTRAST_HINT, settings.highContrast) { v ->
-        onChange { it.copy(highContrast = v) }
+        if (!open) return@SettingsGroup
+
+        ChoiceSetting(SettingsStrings.ZOOM, null, AppSettings.ZOOM_STEPS, settings.zoomPercent, { "$it%" }) { v ->
+            onChange { it.copy(zoomPercent = v) }
+        }
+        ChoiceSetting(SettingsStrings.DENSITY, null, UiDensity.entries, settings.density, {
+            when (it) {
+                UiDensity.COMPACT -> "Compact"
+                UiDensity.COMFORTABLE -> "Normal"
+                UiDensity.SPACIOUS -> "Spacious"
+            }
+        }) { v -> onChange { it.copy(density = v) } }
+        ChoiceSetting(SettingsStrings.CORNERS, null, CornerStyle.entries, settings.corners, {
+            when (it) {
+                CornerStyle.SQUARE -> "Square"
+                CornerStyle.ROUNDED -> "Rounded"
+                CornerStyle.ROUND -> "Round"
+            }
+        }) { v -> onChange { it.copy(corners = v) } }
+        // The system supplies complete schemes, which these would not affect.
+        if (usesSystemColors) return@SettingsGroup
+        if (settings.themeMode != ThemeMode.LIGHT) {
+            ChoiceSetting(SettingsStrings.DARK_STYLE, SettingsStrings.DARK_STYLE_HINT, DarkStyle.entries, settings.darkStyle, {
+                when (it) {
+                    DarkStyle.DIM -> "Dim"
+                    DarkStyle.DARK -> "Dark"
+                    DarkStyle.BLACK -> "Black"
+                }
+            }) { v -> onChange { it.copy(darkStyle = v) } }
+        }
+        ChoiceSetting(SettingsStrings.TINT, null, SurfaceTint.entries, settings.surfaceTint, {
+            when (it) {
+                SurfaceTint.NEUTRAL -> "None"
+                SurfaceTint.SUBTLE -> "Subtle"
+                SurfaceTint.STRONG -> "Strong"
+            }
+        }) { v -> onChange { it.copy(surfaceTint = v) } }
+        SwitchSetting(SettingsStrings.CONTRAST, SettingsStrings.CONTRAST_HINT, settings.highContrast) { v ->
+            onChange { it.copy(highContrast = v) }
+        }
     }
 }

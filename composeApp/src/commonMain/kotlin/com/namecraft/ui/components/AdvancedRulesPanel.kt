@@ -2,7 +2,6 @@ package com.namecraft.ui.components
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -44,8 +44,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.namecraft.i18n.AppStrings
 import com.namecraft.engine.RuleEngine
+import com.namecraft.i18n.AppStrings
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.model.BracketType
 import com.namecraft.model.CaseMode
@@ -82,13 +82,24 @@ fun AdvancedRulesPanel(
     val rules = state.advancedRules
 
     Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = ui.edge, vertical = ui.section),
-        verticalArrangement = Arrangement.spacedBy(ui.section),
+        modifier = modifier.padding(horizontal = ui.edge, vertical = ui.gap),
+        verticalArrangement = Arrangement.spacedBy(ui.gap),
     ) {
         PresetBar(state, controller)
+        RuleList(state, controller, Modifier.weight(1f))
+    }
+}
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RuleList(state: NameCraftUiState, controller: NameCraftController, modifier: Modifier) {
+    val s = LocalAppStrings.current
+    val ui = LocalUi.current
+    val rules = state.advancedRules
+    Column(
+        modifier = modifier.clip(ui.shapes.panel).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(ui.gap),
+    ) {
         Section(s.addRule) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -101,22 +112,25 @@ fun AdvancedRulesPanel(
         if (rules.isEmpty()) {
             Text(
                 text = s.emptyPipelineHint,
+                modifier = Modifier.padding(horizontal = ui.inset, vertical = ui.gap),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(ui.gap)) {
                 rules.forEachIndexed { index, rule ->
-                    RuleCard(
-                        index = index,
-                        totalCount = rules.size,
-                        rule = rule,
-                        onUpdate = controller::updateRule,
-                        onToggleEnabled = { controller.toggleRuleEnabled(rule.id) },
-                        onToggleCollapsed = { controller.toggleRuleCollapsed(rule.id) },
-                        onMove = { controller.moveRule(rule.id, it) },
-                        onDelete = { controller.removeRule(rule.id) },
-                    )
+                    CompositionLocalProvider(LocalInContainer provides true) {
+                        RuleCard(
+                            index = index,
+                            totalCount = rules.size,
+                            rule = rule,
+                            onUpdate = controller::updateRule,
+                            onToggleEnabled = { controller.toggleRuleEnabled(rule.id) },
+                            onToggleCollapsed = { controller.toggleRuleCollapsed(rule.id) },
+                            onMove = { controller.moveRule(rule.id, it) },
+                            onDelete = { controller.removeRule(rule.id) },
+                        )
+                    }
                 }
             }
             AppButton(s.clearRules, controller::clearCurrentRules, kind = ButtonKind.PLAIN, icon = Icons.Rounded.RestartAlt)
@@ -133,29 +147,6 @@ private fun AppStrings.nameOf(kind: RuleKind) = when (kind) {
     RuleKind.NUMBERING -> ruleNumbering
     RuleKind.EXTENSION -> ruleExtension
     RuleKind.TRIM_CLEAN -> ruleTrimClean
-}
-
-/** A small button in a wrapping group, highlighted while it is the current choice. */
-@Composable
-private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-    val ui = LocalUi.current
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .height(ui.control - 4.dp)
-            .clip(ui.corner)
-            .background(if (selected) colors.primaryContainer else colors.surfaceContainerLowest)
-            .border(1.dp, if (selected) colors.primary.copy(alpha = 0.5f) else colors.outline.copy(alpha = 0.6f), ui.corner)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-        )
-    }
 }
 
 @Composable
@@ -181,11 +172,10 @@ private fun PresetBar(state: NameCraftUiState, controller: NameCraftController) 
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(ui.control)
-                    .clip(ui.corner)
-                    .background(colors.surfaceContainerLowest)
-                    .border(1.dp, colors.outline.copy(alpha = 0.7f), ui.corner)
+                    .clip(ui.shapes.button(ui.control))
+                    .background(wellColor())
                     .clickable(role = Role.DropdownList) { choosing = true }
-                    .padding(start = 10.dp, end = 6.dp),
+                    .padding(start = 16.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -307,11 +297,10 @@ private fun RuleCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(ui.corner)
-            .background(colors.surfaceContainerLowest)
-            .border(1.dp, colors.outlineVariant, ui.corner)
-            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
-            .animateContentSize(),
+            .clip(ui.shapes.panel)
+            .background(colors.surfaceBright)
+            .animateContentSize()
+            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppSwitch(rule.enabled, { onToggleEnabled() }, title)
@@ -319,7 +308,7 @@ private fun RuleCard(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 6.dp)
-                    .clip(ui.cornerSmall)
+                    .clip(ui.shapes.inner)
                     .clickable(
                         onClickLabel = if (rule.collapsed) s.expand else s.collapse,
                         role = Role.Button,
@@ -349,7 +338,7 @@ private fun RuleCard(
         }
         if (!rule.collapsed) {
             Column(
-                modifier = Modifier.padding(top = 4.dp, end = 6.dp, bottom = 6.dp),
+                modifier = Modifier.padding(top = 6.dp, end = 4.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(ui.gap),
             ) {
                 when (rule) {
@@ -482,10 +471,10 @@ private fun InsertRuleEditor(rule: InsertRule, onUpdate: (RenameRule) -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier
-                    .clip(LocalUi.current.cornerSmall)
+                    .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.secondaryContainer)
                     .clickable(role = Role.Button) { onUpdate(rule.copy(text = rule.text + token)) }
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
             )
         }
     }

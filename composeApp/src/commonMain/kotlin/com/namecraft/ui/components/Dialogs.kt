@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +37,7 @@ private fun AppDialog(
 ) {
     val density = LocalDensity.current
     val scaled: @Composable (@Composable () -> Unit) -> Unit = { content ->
-        CompositionLocalProvider(LocalDensity provides density, content = content)
+        CompositionLocalProvider(LocalDensity provides density, LocalInContainer provides false, content = content)
     }
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -86,7 +84,7 @@ fun ActivityLogDialog(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(entries, key = { it.id }) { entry ->
                         val levelColor = when (entry.level) {
@@ -117,10 +115,6 @@ fun ActivityLogDialog(
                                 text = entry.message,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(top = 4.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                             )
                         }
                     }

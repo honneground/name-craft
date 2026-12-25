@@ -1,7 +1,6 @@
 package com.namecraft
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -38,7 +36,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -121,7 +118,7 @@ fun App(
         NameCraftTheme(state.settings, dynamicLightColorScheme, dynamicDarkColorScheme) {
             val colors = MaterialTheme.colorScheme
             BoxWithConstraints(
-                Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing),
+                Modifier.fillMaxSize().background(colors.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
                 val isWide = maxWidth >= 760.dp
                 val settingsPanel: @Composable (Modifier) -> Unit = { modifier ->
@@ -139,29 +136,26 @@ fun App(
                 }
                 Column(Modifier.fillMaxSize()) {
                     TopBar(state, controller, isWide, onOpenLog = { showActivityLog = true })
-                    HorizontalDivider(color = colors.outlineVariant)
                     if (isWide) {
                         Row(Modifier.weight(1f)) {
                             if (state.isSettingsOpen) settingsPanel(Modifier.width(400.dp).fillMaxHeight())
-                            else RulesPane(state, controller, Modifier.width(332.dp).fillMaxHeight())
-                            VerticalDivider(color = colors.outlineVariant)
-                            PreviewPane(state, controller, Modifier.weight(1f).fillMaxHeight())
+                            else RulesPane(state, controller, Modifier.width(348.dp).fillMaxHeight())
+                            PreviewPane(state, controller, Modifier.weight(1f).fillMaxHeight().padding(end = LocalUi.current.edge))
                         }
                     } else if (state.isSettingsOpen) {
                         settingsPanel(Modifier.weight(1f).fillMaxWidth())
                     } else {
                         Box(Modifier.weight(1f)) {
                             if (compactTab == 0) RulesPane(state, controller, Modifier.fillMaxSize())
-                            else PreviewPane(state, controller, Modifier.fillMaxSize())
+                            else PreviewPane(state, controller, Modifier.fillMaxSize().padding(horizontal = LocalUi.current.edge))
                         }
-                        HorizontalDivider(color = colors.outlineVariant)
                         CompactTabs(state, compactTab) { compactTab = it }
                     }
                 }
                 SnackbarHost(
                     hostState = snackbar,
                     // Clear of the buttons at the bottom, which often come next.
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (isWide) 64.dp else 184.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (isWide) 72.dp else 190.dp),
                 )
             }
 
@@ -196,20 +190,17 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
     val canLoad = !state.isExecuting
     val isSandbox = state.platformInfo.isDemoSandbox
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = ui.edge, end = ui.gap, top = ui.gap, bottom = ui.gap),
+        modifier = Modifier.fillMaxWidth().padding(start = ui.inset, end = ui.edge, top = ui.gap, bottom = ui.gap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ui.gap),
     ) {
-        BrandMark(Modifier.size(24.dp))
-        if (isWide) {
-            Text(s.appName, style = MaterialTheme.typography.titleMedium)
-            VerticalDivider(Modifier.height(20.dp).padding(horizontal = 4.dp), color = colors.outlineVariant)
-        }
+        BrandMark(Modifier.size(28.dp))
+        if (isWide) Text(s.appName, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.titleMedium)
         Text(
             text = state.rootLabel ?: if (isWide) s.noFolderSelected else s.appName,
             modifier = Modifier.weight(1f),
             style = if (isWide) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
-            color = if (state.rootLabel == null && isWide) colors.onSurfaceVariant else colors.onSurface,
+            color = if (isWide) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -228,7 +219,7 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
             }
         }
         IconAction(Icons.Rounded.History, s.activityLog, onOpenLog)
-        IconAction(Icons.Rounded.Settings, s.settings, { controller.setSettingsOpen(!state.isSettingsOpen) })
+        IconAction(Icons.Rounded.Settings, s.settings, { controller.setSettingsOpen(!state.isSettingsOpen) }, active = state.isSettingsOpen)
     }
 }
 
@@ -242,7 +233,7 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
             selected = state.editorMode,
             onSelect = controller::setEditorMode,
             labelOf = { if (it == EditorMode.SIMPLE) s.modeSimple else s.modeAdvanced },
-            modifier = Modifier.fillMaxWidth().padding(start = ui.edge, end = ui.edge, top = ui.gap),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge),
         )
         val content = Modifier.weight(1f).fillMaxWidth()
         when (state.editorMode) {
@@ -257,7 +248,7 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
         if (state.platformInfo.isDemoSandbox) {
             Text(
                 text = state.platformInfo.restrictionNote ?: "",
-                modifier = Modifier.padding(horizontal = ui.edge, vertical = ui.gap),
+                modifier = Modifier.padding(start = ui.inset + ui.edge, end = ui.edge, bottom = ui.edge),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -271,7 +262,7 @@ private fun CompactTabs(state: NameCraftUiState, selected: Int, onSelect: (Int) 
     val colors = MaterialTheme.colorScheme
     NavigationBar(
         modifier = Modifier.height(64.dp),
-        containerColor = colors.surface,
+        containerColor = colors.surfaceContainer,
         tonalElevation = 0.dp,
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
@@ -305,14 +296,14 @@ private fun DropOverlay() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.surface.copy(alpha = 0.95f))
+            .background(colors.surfaceContainer.copy(alpha = 0.9f))
             .padding(16.dp)
-            .border(2.dp, colors.primary, LocalUi.current.cornerLarge),
+            .background(colors.primaryContainer, LocalUi.current.shapes.panel),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Rounded.FolderOpen, null, Modifier.size(40.dp), tint = colors.primary)
-            Text(LocalAppStrings.current.dropOverlay, style = MaterialTheme.typography.titleLarge)
+            Icon(Icons.Rounded.FolderOpen, null, Modifier.size(48.dp), tint = colors.onPrimaryContainer)
+            Text(LocalAppStrings.current.dropOverlay, style = MaterialTheme.typography.headlineSmall, color = colors.onPrimaryContainer)
         }
     }
 }

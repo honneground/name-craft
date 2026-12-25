@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -32,18 +34,31 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,46 +89,50 @@ private val SizeColumn = 76.dp
 private val DateColumn = 122.dp
 private val ColumnGap = 16.dp
 
+/** Rows are set apart by the window showing through, not by lines. */
+internal val RowGap = 2.dp
+
 @Composable
 fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
+    val ui = LocalUi.current
     val hasSource = state.rootRef != null
-    BoxWithConstraints(modifier.background(colors.surfaceContainerLowest)) {
+    val hasActions = hasSource || state.undoStack.isNotEmpty()
+    BoxWithConstraints(modifier) {
         val isWide = maxWidth >= 540.dp
-        val singleRow = maxWidth >= 740.dp
+        val singleRow = maxWidth >= 800.dp
         val columns = VisibleColumns(
             size = state.settings.showSize && maxWidth >= 640.dp,
             modified = state.settings.showModified && maxWidth >= 740.dp,
         )
         Column(Modifier.fillMaxSize()) {
-            if (hasSource) {
-                Toolbar(state, controller, isWide, singleRow)
-                Line()
-            }
-            if (isWide && hasSource) {
-                ColumnHeader(state.settings, columns, controller::sortBy)
-                Line()
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (hasSource) Toolbar(state, controller, isWide, singleRow)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(bottom = if (hasActions) 0.dp else ui.edge)
+                    .clip(ui.shapes.panel),
+                verticalArrangement = Arrangement.spacedBy(RowGap),
+            ) {
                 if (!hasSource) {
-                    if (!state.isScanning) StartScreen(state, controller)
+                    Blank { if (!state.isScanning) StartScreen(state, controller) }
                 } else if (state.visiblePreviewItems.isEmpty()) {
-                    if (!state.isScanning && !state.isPreviewStale) NothingToShow(state)
+                    Blank { if (!state.isScanning && !state.isPreviewStale) NothingToShow(state) }
                 } else {
+                    if (isWide) ColumnHeader(state.settings, columns, controller::sortBy)
                     PreviewList(state, columns, isWide)
                 }
             }
             Progress(state, controller)
-            if (hasSource || state.undoStack.isNotEmpty()) {
-                Line()
-                ActionBar(state, controller, isWide)
-            }
+            if (hasActions) ActionBar(state, controller, isWide)
         }
     }
 }
 
 @Composable
-private fun Line() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+private fun Blank(content: @Composable () -> Unit) = CompositionLocalProvider(LocalInContainer provides true) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceBright)) { content() }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -127,6 +146,7 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
             placeholder = s.filterPlaceholder,
             leadingIcon = Icons.Rounded.Search,
             clearable = true,
+            pill = true,
             modifier = it,
         )
     }
@@ -153,7 +173,7 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
     }
     if (singleRow) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            modifier = Modifier.fillMaxWidth().padding(bottom = ui.gap),
             horizontalArrangement = Arrangement.spacedBy(ui.gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -163,7 +183,7 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
         }
     } else {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            modifier = Modifier.fillMaxWidth().padding(bottom = ui.gap),
             verticalArrangement = Arrangement.spacedBy(ui.gap),
         ) {
             if (isWide) {
@@ -175,7 +195,10 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
                 filter(Modifier.fillMaxWidth())
                 target(Modifier.fillMaxWidth())
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(ui.gap)) { options() }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) { options() }
         }
     }
 }
@@ -193,7 +216,7 @@ private fun ColumnHeader(settings: AppSettings, columns: VisibleColumns, onSort:
         Row(
             modifier = modifier
                 .then(if (key != null) Modifier.clickable(role = Role.Button) { onSort(key) } else Modifier)
-                .padding(vertical = 6.dp),
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp, if (end) Alignment.End else Alignment.Start),
         ) {
@@ -214,7 +237,11 @@ private fun ColumnHeader(settings: AppSettings, columns: VisibleColumns, onSort:
         }
     }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ui.shapes.inner)
+            .background(MaterialTheme.colorScheme.surfaceBright)
+            .padding(horizontal = ui.inset),
         horizontalArrangement = Arrangement.spacedBy(ColumnGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -230,10 +257,16 @@ private fun PreviewList(state: NameCraftUiState, columns: VisibleColumns, isWide
     val settings = state.settings
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(if (settings.showGridLines) RowGap else 0.dp),
+        ) {
             itemsIndexed(state.visiblePreviewItems, key = { _, entry -> entry.item.id }) { index, entry ->
-                PreviewRow(entry, settings, columns, isWide, index % 2 == 1, state.includeSubfolders)
-                if (settings.showGridLines) Line()
+                PreviewRow(
+                    entry, settings, columns, isWide, index % 2 == 1, state.includeSubfolders,
+                    isLast = index == state.visiblePreviewItems.lastIndex,
+                )
             }
         }
         ListScrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(2.dp))
@@ -248,19 +281,24 @@ internal fun PreviewRow(
     isWide: Boolean,
     isOdd: Boolean,
     showPath: Boolean,
+    /** Closes the container with its round corners, also when the list is shorter than the pane. */
+    isLast: Boolean = false,
 ) {
     val ui = LocalUi.current
+    val joint = if (settings.showGridLines) ui.shapes.inner else RoundedCornerShape(0.dp)
+    val shape = if (isLast) joint.copy(bottomStart = ui.shapes.panel.bottomStart, bottomEnd = ui.shapes.panel.bottomEnd) else joint
     val colors = MaterialTheme.colorScheme
     val background = when {
-        entry.hasBlockingIssue -> colors.errorContainer.copy(alpha = 0.45f)
+        entry.hasBlockingIssue -> colors.errorContainer.copy(alpha = 0.55f).compositeOver(colors.surfaceBright)
         settings.stripedRows && isOdd -> colors.surfaceContainerLow
-        else -> colors.surfaceContainerLowest
+        else -> colors.surfaceBright
     }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
             .background(background)
-            .padding(horizontal = ui.edge, vertical = ui.rowPadding),
+            .padding(horizontal = ui.inset, vertical = ui.rowPadding),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(
@@ -336,14 +374,47 @@ private fun NewName(entry: PreviewItem, settings: AppSettings, isWide: Boolean) 
     Name(entry.newDiff, settings, isSecondary = false, isWide)
 
 @Composable
-private fun Name(segments: List<DiffSegment>, settings: AppSettings, isSecondary: Boolean, isWide: Boolean) = Text(
-    text = diffText(segments, settings.changeHighlight, LocalDiffColors.current),
-    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalUi.current.nameFont),
-    color = if (isSecondary) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-    // Narrow screens wrap, so the end of a long name stays readable.
-    maxLines = if (isWide) 1 else 4,
-    overflow = TextOverflow.Ellipsis,
-)
+private fun Name(segments: List<DiffSegment>, settings: AppSettings, isSecondary: Boolean, isWide: Boolean) {
+    val diff = LocalDiffColors.current
+    val filled = settings.changeHighlight == ChangeHighlight.FILLED
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text = diffText(segments, settings.changeHighlight, diff),
+        modifier = if (!filled) Modifier else Modifier.drawBehind {
+            val text = layout ?: return@drawBehind
+            var start = 0
+            for (segment in segments) {
+                val end = start + segment.text.length
+                if (segment.type != DiffType.UNCHANGED) {
+                    highlight(text, start, end, if (segment.type == DiffType.ADDED) diff.addedBg else diff.removedBg)
+                }
+                start = end
+            }
+        },
+        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalUi.current.nameFont),
+        color = if (isSecondary) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+        // Narrow screens wrap, so the end of a long name stays readable.
+        maxLines = if (isWide) 1 else 4,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { layout = it },
+    )
+}
+
+/** Marks a range of the text with a rounded background, which a text style cannot do. */
+private fun DrawScope.highlight(text: TextLayoutResult, start: Int, end: Int, color: Color) {
+    val margin = 1.5.dp.toPx()
+    for (line in 0 until text.lineCount) {
+        val from = maxOf(start, text.getLineStart(line))
+        val to = minOf(end, text.getLineEnd(line, visibleEnd = true))
+        if (from >= to) continue
+        val first = text.getBoundingBox(from)
+        val last = text.getBoundingBox(to - 1)
+        val left = minOf(first.left, last.left) - margin
+        val right = maxOf(first.right, last.right) + margin
+        val top = text.getLineTop(line)
+        drawRoundRect(color, Offset(left, top), Size(right - left, text.getLineBottom(line) - top), CornerRadius(5.dp.toPx()))
+    }
+}
 
 private fun diffText(segments: List<DiffSegment>, highlight: ChangeHighlight, colors: DiffColors): AnnotatedString =
     buildAnnotatedString {
@@ -358,10 +429,7 @@ private fun diffText(segments: List<DiffSegment>, highlight: ChangeHighlight, co
                 fontWeight = if (added && highlight == ChangeHighlight.TEXT) FontWeight.SemiBold else null,
                 textDecoration = if (added) null else TextDecoration.LineThrough,
             )
-            val filled = highlight == ChangeHighlight.FILLED
-            withStyle(if (filled) style.copy(background = if (added) colors.addedBg else colors.removedBg) else style) {
-                append(segment.text)
-            }
+            withStyle(style) { append(segment.text) }
         }
     }
 
@@ -370,9 +438,8 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
     if (!state.isScanning && !state.isExecuting) return
     val s = LocalAppStrings.current
     val ui = LocalUi.current
-    Line()
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+        modifier = Modifier.fillMaxWidth().padding(start = ui.gap, end = ui.gap, top = ui.gap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -382,7 +449,7 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
                 else s.scanningLabel(state.scannedCount),
                 style = MaterialTheme.typography.bodySmall,
             )
-            val bar = Modifier.fillMaxWidth().height(3.dp)
+            val bar = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
             if (state.isExecuting) {
                 val done = state.executionDone.toFloat() / state.executionTotal.coerceAtLeast(1)
                 LinearProgressIndicator(progress = { done.coerceIn(0f, 1f) }, modifier = bar)
@@ -408,10 +475,11 @@ private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, 
                 modifier = grow,
                 icon = Icons.AutoMirrored.Rounded.Undo,
                 enabled = idle,
+                large = true,
             )
         }
         if (state.rulesApplied) {
-            AppButton(s.applyAgain, controller::reapplyRules, grow, enabled = idle)
+            AppButton(s.applyAgain, controller::reapplyRules, grow, enabled = idle, large = true)
         } else {
             AppButton(
                 text = s.renameButton(state.summary.changedCount),
@@ -419,12 +487,13 @@ private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, 
                 modifier = grow,
                 kind = ButtonKind.PRIMARY,
                 enabled = state.canExecute,
+                large = true,
             )
         }
     }
     if (isWide) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            modifier = Modifier.fillMaxWidth().padding(start = ui.gap, top = ui.gap, bottom = ui.gap),
             horizontalArrangement = Arrangement.spacedBy(ui.gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -433,7 +502,7 @@ private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, 
         }
     } else {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            modifier = Modifier.fillMaxWidth().padding(vertical = ui.gap),
             verticalArrangement = Arrangement.spacedBy(ui.gap),
         ) {
             Status(state, controller, Modifier.fillMaxWidth())
@@ -473,9 +542,9 @@ private fun Status(state: NameCraftUiState, controller: NameCraftController, mod
             Text(
                 text = if (state.issuesOnly) s.showAllItems else s.showIssuesOnly,
                 modifier = Modifier
-                    .clip(LocalUi.current.cornerSmall)
+                    .clip(CircleShape)
                     .clickable(role = Role.Button) { controller.setIssuesOnly(!state.issuesOnly) }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
@@ -487,10 +556,10 @@ private fun Status(state: NameCraftUiState, controller: NameCraftController, mod
 @Composable
 private fun StartScreen(state: NameCraftUiState, controller: NameCraftController) {
     val s = LocalAppStrings.current
-    Message(s.previewEmptyTitle, s.previewEmptySubtitle) {
+    Message(Icons.Rounded.FolderOpen, s.previewEmptyTitle, s.previewEmptySubtitle) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-            AppButton(s.openFolder, controller::openFolder, kind = ButtonKind.PRIMARY, icon = Icons.Rounded.FolderOpen)
-            if (state.platformInfo.supportsFilePicking) AppButton(s.addFiles, controller::addFiles)
+            AppButton(s.openFolder, controller::openFolder, kind = ButtonKind.PRIMARY, icon = Icons.Rounded.FolderOpen, large = true)
+            if (state.platformInfo.supportsFilePicking) AppButton(s.addFiles, controller::addFiles, large = true)
         }
         val hint = if (state.platformInfo.supportsDragAndDrop) s.emptyDropHint else state.platformInfo.restrictionNote
         if (hint != null) Hint(hint)
@@ -500,19 +569,20 @@ private fun StartScreen(state: NameCraftUiState, controller: NameCraftController
 @Composable
 private fun NothingToShow(state: NameCraftUiState) {
     val s = LocalAppStrings.current
-    if (state.summary.totalMatched == 0) Message(s.noItemsTitle, s.noItemsSubtitle)
-    else Message(s.noChangesTitle, s.noChangesSubtitle)
+    if (state.summary.totalMatched == 0) Message(Icons.Rounded.Search, s.noItemsTitle, s.noItemsSubtitle)
+    else Message(Icons.Rounded.Search, s.noChangesTitle, s.noChangesSubtitle)
 }
 
 @Composable
-private fun Message(title: String, body: String, extra: @Composable () -> Unit = {}) {
+private fun Message(icon: ImageVector, title: String, body: String, extra: @Composable () -> Unit = {}) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier.widthIn(max = 420.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Emblem(icon, Modifier.padding(bottom = 10.dp))
+            Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
             Hint(body)
             extra()
         }

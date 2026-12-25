@@ -2,22 +2,24 @@ package com.namecraft.ui.components
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,7 +81,7 @@ fun SettingsPanel(
 
     Column(modifier) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = ui.edge, end = ui.gap, top = ui.gap),
+            modifier = Modifier.fillMaxWidth().padding(start = ui.inset, end = ui.edge),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(LocalAppStrings.current.settings, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -90,13 +92,14 @@ fun SettingsPanel(
             selected = page,
             onSelect = { page = it },
             labelOf = { it.title },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            modifier = Modifier.fillMaxWidth().padding(start = ui.edge, end = ui.edge, top = ui.gap),
         )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(remember(page) { ScrollState(0) })
-                .padding(horizontal = ui.edge, vertical = ui.gap),
+                .padding(horizontal = ui.edge, vertical = ui.gap)
+                .clip(ui.shapes.card)
+                .verticalScroll(remember(page) { ScrollState(0) }),
             verticalArrangement = Arrangement.spacedBy(ui.section),
         ) {
             when (page) {
@@ -129,7 +132,7 @@ private fun FileListPage(
     onChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     if (showExample) ListExample(settings)
-    Section(SettingsStrings.CHANGES) {
+    SettingsGroup(SettingsStrings.CHANGES) {
         ChoiceSetting(SettingsStrings.HIGHLIGHT, null, ChangeHighlight.entries, settings.changeHighlight, {
             when (it) {
                 ChangeHighlight.FILLED -> "Background"
@@ -139,84 +142,88 @@ private fun FileListPage(
         }) { v -> onChange { it.copy(changeHighlight = v) } }
         if (settings.changeHighlight != ChangeHighlight.OFF) ChangeColorCards(settings, onChange)
     }
-    Section(SettingsStrings.ROWS)
-    // The browser build ships a single font.
-    if (platform.kind != PlatformKind.WEB) {
-        SwitchSetting(SettingsStrings.MONOSPACE, SettingsStrings.MONOSPACE_HINT, settings.monospacedNames) { v ->
-            onChange { it.copy(monospacedNames = v) }
+    SettingsGroup(SettingsStrings.ROWS) {
+        // The browser build ships a single font.
+        if (platform.kind != PlatformKind.WEB) {
+            SwitchSetting(SettingsStrings.MONOSPACE, SettingsStrings.MONOSPACE_HINT, settings.monospacedNames) { v ->
+                onChange { it.copy(monospacedNames = v) }
+            }
+        }
+        SwitchSetting(SettingsStrings.ICONS, null, settings.showIcons) { v -> onChange { it.copy(showIcons = v) } }
+        SwitchSetting(SettingsStrings.GRID, null, settings.showGridLines) { v -> onChange { it.copy(showGridLines = v) } }
+        SwitchSetting(SettingsStrings.STRIPES, null, settings.stripedRows) { v -> onChange { it.copy(stripedRows = v) } }
+        SwitchSetting(SettingsStrings.SIZE_COLUMN, SettingsStrings.COLUMNS_HINT, settings.showSize) { v ->
+            onChange { it.copy(showSize = v) }
+        }
+        SwitchSetting(SettingsStrings.DATE_COLUMN, SettingsStrings.COLUMNS_HINT, settings.showModified) { v ->
+            onChange { it.copy(showModified = v) }
+        }
+        if (settings.showSize) {
+            ChoiceSetting(SettingsStrings.SIZE_FORMAT, null, SizeFormat.entries, settings.sizeFormat, {
+                when (it) {
+                    SizeFormat.AUTO -> "Automatic"
+                    SizeFormat.KILOBYTES -> "KB"
+                    SizeFormat.BYTES -> "Bytes"
+                }
+            }) { v -> onChange { it.copy(sizeFormat = v) } }
+        }
+        if (settings.showModified) {
+            ChoiceSetting(SettingsStrings.DATE_FORMAT, null, DateStyle.entries, settings.dateStyle, {
+                when (it) {
+                    DateStyle.ISO -> "2026-12-31"
+                    DateStyle.DAY_FIRST -> "31/12/2026"
+                    DateStyle.MONTH_FIRST -> "12/31/2026"
+                }
+            }) { v -> onChange { it.copy(dateStyle = v) } }
         }
     }
-    SwitchSetting(SettingsStrings.ICONS, null, settings.showIcons) { v -> onChange { it.copy(showIcons = v) } }
-    SwitchSetting(SettingsStrings.GRID, null, settings.showGridLines) { v -> onChange { it.copy(showGridLines = v) } }
-    SwitchSetting(SettingsStrings.STRIPES, null, settings.stripedRows) { v -> onChange { it.copy(stripedRows = v) } }
-    SwitchSetting(SettingsStrings.SIZE_COLUMN, SettingsStrings.COLUMNS_HINT, settings.showSize) { v ->
-        onChange { it.copy(showSize = v) }
-    }
-    SwitchSetting(SettingsStrings.DATE_COLUMN, SettingsStrings.COLUMNS_HINT, settings.showModified) { v ->
-        onChange { it.copy(showModified = v) }
-    }
-    if (settings.showSize) {
-        ChoiceSetting(SettingsStrings.SIZE_FORMAT, null, SizeFormat.entries, settings.sizeFormat, {
+    SettingsGroup(SettingsStrings.ORDER) {
+        ChoiceSetting(SettingsStrings.SORT, SettingsStrings.SORT_HINT, SortKey.entries, settings.sortKey, {
             when (it) {
-                SizeFormat.AUTO -> "Automatic"
-                SizeFormat.KILOBYTES -> "KB"
-                SizeFormat.BYTES -> "Bytes"
+                SortKey.NAME -> "Name"
+                SortKey.MODIFIED -> "Modified"
+                SortKey.SIZE -> "Size"
+                SortKey.TYPE -> "Type"
             }
-        }) { v -> onChange { it.copy(sizeFormat = v) } }
-    }
-    if (settings.showModified) {
-        ChoiceSetting(SettingsStrings.DATE_FORMAT, null, DateStyle.entries, settings.dateStyle, {
-            when (it) {
-                DateStyle.ISO -> "2026-12-31"
-                DateStyle.DAY_FIRST -> "31/12/2026"
-                DateStyle.MONTH_FIRST -> "12/31/2026"
-            }
-        }) { v -> onChange { it.copy(dateStyle = v) } }
-    }
-    Section(SettingsStrings.ORDER)
-    ChoiceSetting(SettingsStrings.SORT, SettingsStrings.SORT_HINT, SortKey.entries, settings.sortKey, {
-        when (it) {
-            SortKey.NAME -> "Name"
-            SortKey.MODIFIED -> "Modified"
-            SortKey.SIZE -> "Size"
-            SortKey.TYPE -> "Type"
+        }) { v -> onChange { it.copy(sortKey = v) } }
+        ChoiceSetting(SettingsStrings.SORT_ORDER, null, listOf(false, true), settings.sortDescending, {
+            if (it) "Descending" else "Ascending"
+        }) { v -> onChange { it.copy(sortDescending = v) } }
+        SwitchSetting(SettingsStrings.NATURAL, SettingsStrings.NATURAL_HINT, settings.naturalSort) { v ->
+            onChange { it.copy(naturalSort = v) }
         }
-    }) { v -> onChange { it.copy(sortKey = v) } }
-    ChoiceSetting(SettingsStrings.SORT_ORDER, null, listOf(false, true), settings.sortDescending, {
-        if (it) "Descending" else "Ascending"
-    }) { v -> onChange { it.copy(sortDescending = v) } }
-    SwitchSetting(SettingsStrings.NATURAL, SettingsStrings.NATURAL_HINT, settings.naturalSort) { v ->
-        onChange { it.copy(naturalSort = v) }
-    }
-    SwitchSetting(SettingsStrings.FOLDERS_FIRST, null, settings.foldersFirst) { v -> onChange { it.copy(foldersFirst = v) } }
-    SwitchSetting(SettingsStrings.GROUP_CHANGED, SettingsStrings.GROUP_CHANGED_HINT, settings.groupChanged) { v ->
-        onChange { it.copy(groupChanged = v) }
+        SwitchSetting(SettingsStrings.FOLDERS_FIRST, null, settings.foldersFirst) { v -> onChange { it.copy(foldersFirst = v) } }
+        SwitchSetting(SettingsStrings.GROUP_CHANGED, SettingsStrings.GROUP_CHANGED_HINT, settings.groupChanged) { v ->
+            onChange { it.copy(groupChanged = v) }
+        }
     }
 }
 
 @Composable
 private fun RenamingPage(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
-    ChoiceSetting(SettingsStrings.TAKEN, SettingsStrings.TAKEN_HINT, TakenNamePolicy.entries, settings.takenNames, {
-        when (it) {
-            TakenNamePolicy.BLOCK -> "Stop and show it"
-            TakenNamePolicy.ADD_NUMBER -> "Add a number"
+    SettingsGroup(null) {
+        ChoiceSetting(SettingsStrings.TAKEN, SettingsStrings.TAKEN_HINT, TakenNamePolicy.entries, settings.takenNames, {
+            when (it) {
+                TakenNamePolicy.BLOCK -> "Stop and show it"
+                TakenNamePolicy.ADD_NUMBER -> "Add a number"
+            }
+        }) { v -> onChange { it.copy(takenNames = v) } }
+        if (settings.takenNames == TakenNamePolicy.ADD_NUMBER) {
+            ChoiceSetting(SettingsStrings.SUFFIX, null, CopySuffixStyle.entries, settings.copySuffix, {
+                "photo${it.sample}"
+            }) { v -> onChange { it.copy(copySuffix = v) } }
         }
-    }) { v -> onChange { it.copy(takenNames = v) } }
-    if (settings.takenNames == TakenNamePolicy.ADD_NUMBER) {
-        ChoiceSetting(SettingsStrings.SUFFIX, null, CopySuffixStyle.entries, settings.copySuffix, {
-            "photo${it.sample}"
-        }) { v -> onChange { it.copy(copySuffix = v) } }
+        SwitchSetting(SettingsStrings.CONTINUE_NUMBERS, SettingsStrings.CONTINUE_NUMBERS_HINT, settings.continueNumbering) { v ->
+            onChange { it.copy(continueNumbering = v) }
+        }
+        SwitchSetting(SettingsStrings.CONFIRM, null, settings.confirmRename) { v -> onChange { it.copy(confirmRename = v) } }
+        SwitchSetting(SettingsStrings.RESULT, SettingsStrings.RESULT_HINT, settings.showResultMessage) { v ->
+            onChange { it.copy(showResultMessage = v) }
+        }
+        ChoiceSetting(SettingsStrings.UNDO_LIMIT, SettingsStrings.UNDO_LIMIT_HINT, AppSettings.UNDO_LIMITS, settings.undoLimit, {
+            "$it"
+        }) { v -> onChange { it.copy(undoLimit = v) } }
     }
-    SwitchSetting(SettingsStrings.CONTINUE_NUMBERS, SettingsStrings.CONTINUE_NUMBERS_HINT, settings.continueNumbering) { v ->
-        onChange { it.copy(continueNumbering = v) }
-    }
-    SwitchSetting(SettingsStrings.CONFIRM, null, settings.confirmRename) { v -> onChange { it.copy(confirmRename = v) } }
-    SwitchSetting(SettingsStrings.RESULT, SettingsStrings.RESULT_HINT, settings.showResultMessage) { v ->
-        onChange { it.copy(showResultMessage = v) }
-    }
-    ChoiceSetting(SettingsStrings.UNDO_LIMIT, SettingsStrings.UNDO_LIMIT_HINT, AppSettings.UNDO_LIMITS, settings.undoLimit, {
-        "$it"
-    }) { v -> onChange { it.copy(undoLimit = v) } }
 }
 
 @Composable
@@ -226,17 +233,20 @@ private fun GeneralPage(
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     onReset: () -> Unit,
 ) {
-    Section(SettingsStrings.STARTUP)
-    if (!platform.isDemoSandbox) {
-        SwitchSetting(SettingsStrings.REOPEN, null, settings.reopenLastFolder) { v -> onChange { it.copy(reopenLastFolder = v) } }
-    }
-    SwitchSetting(SettingsStrings.RESTORE_RULES, null, settings.restoreRules) { v -> onChange { it.copy(restoreRules = v) } }
-    if (platform.kind == PlatformKind.DESKTOP) {
-        SwitchSetting(SettingsStrings.REMEMBER_WINDOW, null, settings.rememberWindow) { v ->
-            onChange { it.copy(rememberWindow = v) }
+    SettingsGroup(SettingsStrings.STARTUP) {
+        if (!platform.isDemoSandbox) {
+            SwitchSetting(SettingsStrings.REOPEN, null, settings.reopenLastFolder) { v -> onChange { it.copy(reopenLastFolder = v) } }
         }
-        SwitchSetting(SettingsStrings.ON_TOP, null, settings.alwaysOnTop) { v -> onChange { it.copy(alwaysOnTop = v) } }
-        Section(SettingsStrings.SHORTCUTS) { Shortcuts(isMac = "Mac" in platform.name) }
+        SwitchSetting(SettingsStrings.RESTORE_RULES, null, settings.restoreRules) { v -> onChange { it.copy(restoreRules = v) } }
+        if (platform.kind == PlatformKind.DESKTOP) {
+            SwitchSetting(SettingsStrings.REMEMBER_WINDOW, null, settings.rememberWindow) { v ->
+                onChange { it.copy(rememberWindow = v) }
+            }
+            SwitchSetting(SettingsStrings.ON_TOP, null, settings.alwaysOnTop) { v -> onChange { it.copy(alwaysOnTop = v) } }
+        }
+    }
+    if (platform.kind == PlatformKind.DESKTOP) {
+        SettingsGroup(SettingsStrings.SHORTCUTS) { Shortcuts(isMac = "Mac" in platform.name) }
     }
     AppButton(SettingsStrings.RESET, onReset)
 }
@@ -252,7 +262,7 @@ private fun Shortcuts(isMac: Boolean) {
         "Normal interface size" to "Ctrl+0",
     )
     for ((action, keys) in shortcuts) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Segment(Modifier, Arrangement.SpaceBetween) {
             Text(action, style = MaterialTheme.typography.bodyMedium)
             Text(
                 text = if (isMac) keys.replace("Ctrl", "⌘") else keys,
@@ -266,7 +276,7 @@ private fun Shortcuts(isMac: Boolean) {
 @Composable
 private fun ChangeColorCards(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val dark = isDarkTheme(settings)
-    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(SegmentGap)) {
         for (palette in ChangePalette.entries) {
             val colors = remember(settings, dark) { diffColorsFor(settings.copy(changePalette = palette), dark) }
             val label = when (palette) {
@@ -276,15 +286,13 @@ private fun ChangeColorCards(settings: AppSettings, onChange: ((AppSettings) -> 
             }
             Card(label, settings.changePalette == palette, { onChange { it.copy(changePalette = palette) } }, Modifier.weight(1f)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                        .padding(vertical = 11.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 ) {
                     val style = MaterialTheme.typography.bodyMedium
-                    Text("old", Modifier.background(colors.removedBg), colors.removedFg, style = style, textDecoration = TextDecoration.LineThrough)
-                    Text("new", Modifier.background(colors.addedBg), colors.addedFg, style = style)
+                    val pill = @Composable { background: Color -> Modifier.background(background, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp) }
+                    Text("old", pill(colors.removedBg), colors.removedFg, style = style, textDecoration = TextDecoration.LineThrough)
+                    Text("new", pill(colors.addedBg), colors.addedFg, style = style)
                 }
             }
         }
@@ -300,16 +308,53 @@ private fun ListExample(settings: AppSettings) {
         }
         listOf(row("IMG_1015.jpg", "Trip_1015.jpg"), row("Notes  draft.txt", "Notes.txt"), row("report.pdf", "report.pdf"))
     }
-    val ui = LocalUi.current
-    val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier.clip(ui.corner).background(colors.surfaceContainerLowest).border(1.dp, colors.outlineVariant, ui.corner),
-    ) {
+    Column(Modifier.clip(LocalUi.current.shapes.card), verticalArrangement = Arrangement.spacedBy(if (settings.showGridLines) RowGap else 0.dp)) {
         rows.forEachIndexed { i, entry ->
-            if (i > 0 && settings.showGridLines) HorizontalDivider(color = colors.outlineVariant)
             PreviewRow(entry, settings, VisibleColumns(size = false, modified = false), isWide = false, isOdd = i % 2 == 1, showPath = false)
         }
     }
+}
+
+private val SegmentGap = 2.dp
+
+/** Settings that belong together: segments with a hairline of space, round only at the outside. */
+@Composable
+internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
+    val ui = LocalUi.current
+    Column(verticalArrangement = Arrangement.spacedBy(ui.gap)) {
+        if (title != null) GroupTitle(title)
+        CompositionLocalProvider(LocalInContainer provides true) {
+            Column(Modifier.clip(ui.shapes.card), verticalArrangement = Arrangement.spacedBy(SegmentGap), content = content)
+        }
+    }
+}
+
+@Composable
+internal fun GroupTitle(title: String) = Text(
+    text = title,
+    modifier = Modifier.padding(start = LocalUi.current.inset, top = 4.dp),
+    style = MaterialTheme.typography.titleSmall,
+    color = MaterialTheme.colorScheme.primary,
+)
+
+@Composable
+internal fun Segment(
+    modifier: Modifier,
+    arrangement: Arrangement.Horizontal = Arrangement.spacedBy(16.dp),
+    content: @Composable RowScope.() -> Unit,
+) {
+    val ui = LocalUi.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ui.shapes.inner)
+            .background(MaterialTheme.colorScheme.surfaceBright)
+            .then(modifier)
+            .padding(horizontal = ui.inset, vertical = ui.rowPadding + 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = arrangement,
+        content = content,
+    )
 }
 
 @Composable
@@ -330,19 +375,16 @@ internal fun <T> ChoiceSetting(
     selected: T,
     labelOf: (T) -> String,
     onSelect: (T) -> Unit,
-) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    SettingLabel(title, hint)
-    Segmented(options, selected, onSelect, labelOf, Modifier.fillMaxWidth())
+) = Segment(Modifier) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LocalUi.current.gap)) {
+        SettingLabel(title, hint)
+        Segmented(options, selected, onSelect, labelOf, Modifier.fillMaxWidth())
+    }
 }
 
 @Composable
-internal fun SwitchSetting(title: String, hint: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+internal fun SwitchSetting(title: String, hint: String?, checked: Boolean, onChange: (Boolean) -> Unit) =
+    Segment(Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange)) {
         SettingLabel(title, hint, Modifier.weight(1f))
         AppSwitch(checked, null, title)
     }
-}

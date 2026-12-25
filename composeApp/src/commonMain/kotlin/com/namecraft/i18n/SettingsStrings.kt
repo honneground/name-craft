@@ -36,7 +36,7 @@ object SettingsStrings {
     const val MONOSPACE = "Fixed-width font for names"
     const val MONOSPACE_HINT = "Makes spaces and similar characters easier to spot"
     const val ICONS = "Icons"
-    const val GRID = "Lines between rows"
+    const val GRID = "Gaps between rows"
     const val STRIPES = "Alternate row shading"
     const val SIZE_COLUMN = "Show the size"
     const val DATE_COLUMN = "Show the modified date"
