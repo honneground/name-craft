@@ -115,7 +115,7 @@ compose.desktop {
             packageVersion = "1.0.0"
             description = "Cross-platform offline batch file renamer"
             vendor = "Name Craft"
-            modules("java.desktop", "java.logging", "java.naming")
+            modules("java.desktop", "java.instrument", "java.logging", "java.naming", "jdk.unsupported")
 
             windows {
                 iconFile.set(project.file("icons/icon.ico"))

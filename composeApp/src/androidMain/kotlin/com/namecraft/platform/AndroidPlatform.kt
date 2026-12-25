@@ -468,15 +468,7 @@ class AndroidStorage(
     }
 }
 
-actual fun createPlatformFileSystem(): PlatformFileSystem {
-    val ctx = AndroidPlatformContext.requireContext()
-    return AndroidFileSystemBridge(
-        context = ctx,
-        launchOpenTree = {},
-        launchOpenFiles = {},
-        requestLegacyStoragePermission = {},
-    )
-}
+actual fun createPlatformFileSystem(): PlatformFileSystem = AndroidFileSystemBridge(AndroidPlatformContext.requireContext())
 
 actual fun createPlatformStorage(): PlatformStorage = AndroidStorage(AndroidPlatformContext.requireContext())
 actual fun currentTimeMillis(): Long = System.currentTimeMillis()

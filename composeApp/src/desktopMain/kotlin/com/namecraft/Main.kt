@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toArgb
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import com.namecraft.platform.DesktopFileSystem
@@ -60,8 +62,11 @@ fun main() = application {
         val size = if (saved.rememberWindow) DpSize(saved.windowWidth.dp, saved.windowHeight.dp) else DpSize(1180.dp, 780.dp)
         // A smaller screen than last time must not push the window's buttons out of reach.
         val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        val fits = size.width < screen.width.dp && size.height < screen.height.dp
         WindowState(
             placement = if (saved.rememberWindow && saved.windowMaximized) WindowPlacement.Maximized else WindowPlacement.Floating,
+            // The system places new windows a bit lower and further right, which only works with room to spare.
+            position = if (fits) WindowPosition.PlatformDefault else WindowPosition(Alignment.Center),
             size = DpSize(size.width.coerceAtMost(screen.width.dp), size.height.coerceAtMost(screen.height.dp)),
         )
     }
