@@ -1,4 +1,4 @@
-const CACHE_NAME = "namecraft-pwa-v7";
+const CACHE_NAME = "namecraft-pwa-v8";
 const PRECACHE_URLS = [
   "./",
   "./index.html",

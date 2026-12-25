@@ -24,10 +24,10 @@ private val Cursor = PathParser().parsePathString(
 fun BrandMark(modifier: Modifier = Modifier.size(24.dp)) {
     Canvas(modifier) {
         val unit = size.minDimension / 512f
-        drawRoundRect(Color(0xFF2457F0), cornerRadius = CornerRadius(116f * unit))
+        drawRoundRect(Color(0xFF315FDA), cornerRadius = CornerRadius(116f * unit))
         scale(unit, pivot = Offset.Zero) {
             drawPath(Letter, Color.White)
-            drawPath(Cursor, Color(0xFFFFC24B))
+            drawPath(Cursor, Color(0xFFFEC762))
         }
     }
 }
