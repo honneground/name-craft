@@ -213,7 +213,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: google_apis
+          # Without the Google apps, which keep a fresh emulator busy for minutes.
+          target: default
           arch: x86_64
           profile: pixel_5
           cores: 4

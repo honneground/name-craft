@@ -46,7 +46,7 @@ def find(match, seconds=40):
             print("Dismissed:", blocker.get("text"))
             if "Name Craft" in blocker.get("text"):
                 fail("the app stopped responding")
-            tap(next(n for n in shown if n.get("text") == "Wait"))
+            tap(next(n for n in shown if n.get("text") == "Close app"))
             continue
         for node in shown:
             if match(node.get("text") or "") or match(node.get("content-desc") or ""):
