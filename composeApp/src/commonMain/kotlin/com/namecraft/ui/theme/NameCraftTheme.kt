@@ -26,9 +26,9 @@ import com.namecraft.model.CornerStyle
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.UiDensity
 import namecraft.composeapp.generated.resources.Res
-import namecraft.composeapp.generated.resources.roboto_medium
-import namecraft.composeapp.generated.resources.roboto_regular
-import namecraft.composeapp.generated.resources.roboto_semibold
+import namecraft.composeapp.generated.resources.google_sans_flex_medium
+import namecraft.composeapp.generated.resources.google_sans_flex_regular
+import namecraft.composeapp.generated.resources.google_sans_flex_semibold
 import org.jetbrains.compose.resources.Font
 
 /** Sizes and shapes that follow the density and corner settings. Components use these, not their own numbers. */
@@ -94,16 +94,20 @@ val LocalDiffColors = staticCompositionLocalOf { diffColorsFor(AppSettings(), da
  */
 @Composable
 private fun appFont(): FontFamily {
-    val regular = Font(Res.font.roboto_regular, FontWeight.Normal)
-    val medium = Font(Res.font.roboto_medium, FontWeight.Medium)
-    val semiBold = Font(Res.font.roboto_semibold, FontWeight.SemiBold)
+    val regular = Font(Res.font.google_sans_flex_regular, FontWeight.Normal)
+    val medium = Font(Res.font.google_sans_flex_medium, FontWeight.Medium)
+    val semiBold = Font(Res.font.google_sans_flex_semibold, FontWeight.SemiBold)
     return remember(regular, medium, semiBold) { FontFamily(regular, medium, semiBold) }
 }
 
 /** Few sizes and no extra letter spacing: this is a dense tool, not a poster. */
 private fun typographyWith(font: FontFamily): Typography {
     fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
-        TextStyle(fontFamily = font, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
+        TextStyle(
+            fontFamily = font, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp,
+            // Digits of one width keep dates, sizes and numbered names in line.
+            fontFeatureSettings = "tnum",
+        )
     return Typography(
         headlineSmall = style(24, 30, FontWeight.SemiBold),
         titleLarge = style(20, 26, FontWeight.SemiBold),

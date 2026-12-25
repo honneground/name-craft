@@ -117,4 +117,4 @@ Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android
 
 ## License
 
-[MIT](LICENSE). The bundled Roboto font is licensed under the [SIL Open Font License 1.1](https://openfontlicense.org).
+[MIT](LICENSE). The bundled Google Sans Flex font (a subset) is licensed under the [SIL Open Font License 1.1](https://openfontlicense.org).
