@@ -1,4 +1,4 @@
-const CACHE_NAME = "namecraft-pwa-v6";
+const CACHE_NAME = "namecraft-pwa-v7";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -10,10 +10,14 @@ const PRECACHE_URLS = [
   "./icon-512.png",
 ];
 
+// GitHub Pages lets browsers reuse files for ten minutes. Asking the server whether they changed
+// makes a deployment visible on the next visit; unchanged files are still not downloaded again.
+const fetchCurrent = (req) => fetch(req, { cache: "no-cache" });
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_URLS).catch(() => Promise.resolve());
+      return cache.addAll(PRECACHE_URLS.map((url) => new Request(url, { cache: "no-cache" }))).catch(() => Promise.resolve());
     }).then(() => self.skipWaiting())
   );
 });
@@ -40,7 +44,7 @@ self.addEventListener("fetch", (event) => {
   // falling back to cached index.html when offline.
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req)
+      fetchCurrent(req)
         .then((res) => {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", clone));
@@ -55,7 +59,7 @@ self.addEventListener("fetch", (event) => {
   // from cache would pin users to the version they first visited.
   if (!/[0-9a-f]{16,}/.test(url.pathname)) {
     event.respondWith(
-      fetch(req)
+      fetchCurrent(req)
         .then((res) => {
           if (res && res.status === 200 && res.type === "basic") {
             const clone = res.clone();

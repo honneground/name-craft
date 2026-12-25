@@ -12,11 +12,11 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
 private val Letter = PathParser().parsePathString(
-    "M80 96H148L306 305V344H253.7L148 204V416H80Z"
+    "M84 96H150L303 301V346H292A43 43 0 0 0 264.3 356.1L150 203V416H84Z"
 ).toPath()
 
 private val Cursor = PathParser().parsePathString(
-    "M268 96H432V152H378V360H432V416H268V360H322V152H268Z"
+    "M292 96H406A27 27 0 0 1 406 150H379V362H406A27 27 0 0 1 406 416H292A27 27 0 0 1 292 362H319V150H292A27 27 0 0 1 292 96Z"
 ).toPath()
 
 /** An N whose right stem is the text cursor of a rename field. Same drawing as `icon.svg`. */
