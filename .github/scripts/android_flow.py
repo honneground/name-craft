@@ -37,7 +37,7 @@ def nodes():
         return []
 
 
-def find(match, seconds=20):
+def find(match, seconds=40):
     end = time.time() + seconds
     while time.time() < end:
         for node in nodes():
@@ -62,7 +62,7 @@ def fail(reason):
     raise SystemExit(f"FAILED: {reason}")
 
 
-def press(label, seconds=20):
+def press(label, seconds=40):
     wanted = label.lower()
     node = find(lambda text: text.lower() == wanted, seconds)
     if node is None:
@@ -97,10 +97,12 @@ snap("start")
 if find(lambda t: t == "Preview", 40) is None:
     fail("the app did not start")
 press("Open folder")
-time.sleep(4)
+# The first start of the picker can take a while on an emulator.
+if find(lambda t: t in ("Documents", "Show roots"), 60) is None:
+    fail("the system folder picker did not open")
 snap("picker")
 # The picker may open anywhere; go through the storage root when the folder is not in sight.
-if find(lambda t: t == "Documents", 5) is None:
+if find(lambda t: t == "Documents", 8) is None:
     drawer = find(lambda t: t == "Show roots", 5)
     if drawer is None:
         fail("the system folder picker did not open")
