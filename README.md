@@ -37,10 +37,11 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - Detailed **Activity Log** with one-click copy.
 - **Keyboard Shortcuts (Desktop)**: `Ctrl+O` open folder, `Ctrl+Enter` rename, `Ctrl+Shift+Z` undo the last rename, `Ctrl+,` settings, `Ctrl+=` / `Ctrl+-` / `Ctrl+0` interface size (`⌘` on macOS).
 - **Settings** (applied immediately and kept between sessions)
-  - **Appearance**: light, dark or system theme, three dark styles (dim, dark, pure black), any accent color, background tint, high contrast, corner style, spacing, and interface size from 80% to 150%. Text colors adjust to stay readable with every accent.
+  - The settings open beside the file list, which shows every change right away.
+  - **Appearance**: light, dark or system theme and seven color palettes, or any color of your own; backgrounds and text follow and stay readable. Interface size (80% to 150%), spacing, corners, dark style, background tint and contrast are under **Fine-tuning**.
   - **File list**: how changed text is marked and in which colors (including a color-blind friendly pair), fixed-width names, icons, grid lines, row shading, columns, size and date formats, and sorting. The sort order also decides the numbering.
   - **Renaming**: stop on taken names or add a number in one of several formats, continue numbering across batches, ask before renaming, and undo history length.
-  - **Startup and window**: reopen the last folder, keep rules between sessions, remember the window size, and keep the window on top.
+  - **General**: reopen the last folder, keep rules between sessions, remember the window size, and keep the window on top.
 - **Scope Control**
   - Recursive **Subfolders** scanning with progress reporting and cancellation.
   - **Hidden** file toggle (off by default).

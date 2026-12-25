@@ -58,6 +58,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -175,6 +177,9 @@ class NameCraftController(
     private var previewJob: Job? = null
     private var sessionJob: Job? = null
     private var ruleIdCounter = 1L
+
+    /** A batch started right after launch waits for the recovery, which still holds the journal. */
+    private val recovery = Mutex()
 
     init {
         loadPersistedState()
@@ -658,7 +663,7 @@ class NameCraftController(
     /** Renames, or asks first when the user wants that. */
     fun requestRename() {
         val snapshot = _state.value
-        if (!snapshot.canExecute || snapshot.isSettingsOpen) return
+        if (!snapshot.canExecute) return
         if (snapshot.settings.confirmRename) _state.update { it.copy(isConfirmingRename = true) } else executeRename()
     }
 
@@ -825,8 +830,8 @@ class NameCraftController(
      * If an earlier run died halfway, offers what it had done so far as an undoable batch. Files
      * are left alone until the user decides, since their drive may not even be connected.
      */
-    private suspend fun recoverInterruptedBatch() {
-        val lines = storage.readLeftoverLog(KEY_JOURNAL) ?: return
+    private suspend fun recoverInterruptedBatch() = recovery.withLock {
+        val lines = storage.readLeftoverLog(KEY_JOURNAL) ?: return@withLock
         val batch = JournalRecovery.recover(lines, fileSystem.renameOperations)
         if (batch != null) {
             _state.update { state ->
@@ -837,7 +842,7 @@ class NameCraftController(
                     bannerOffersUndo = true,
                 )
             }
-            if (!persistUndoHistory()) return
+            if (!persistUndoHistory()) return@withLock
         }
         storage.deleteLeftoverLog(KEY_JOURNAL)
     }

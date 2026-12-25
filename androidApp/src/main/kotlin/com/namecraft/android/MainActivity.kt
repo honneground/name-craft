@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
                 else SystemBarStyle.light(Color.TRANSPARENT, Color.argb(0x80, 0x1B, 0x1B, 0x1B))
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
+            BackHandler(enabled = state.isSettingsOpen) { controller.setSettingsOpen(false) }
             App(
                 controller = controller,
                 dynamicLightColorScheme = dynamicLight,

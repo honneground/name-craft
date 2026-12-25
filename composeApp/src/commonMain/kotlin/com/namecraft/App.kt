@@ -67,9 +67,10 @@ import com.namecraft.ui.components.ConfirmDialog
 import com.namecraft.ui.components.IconAction
 import com.namecraft.ui.components.PreviewPane
 import com.namecraft.ui.components.Segmented
-import com.namecraft.ui.components.SettingsDialog
 import com.namecraft.ui.components.SettingsPage
+import com.namecraft.ui.components.SettingsPanel
 import com.namecraft.ui.components.SimpleRulesPanel
+import com.namecraft.ui.components.SystemColors
 import com.namecraft.ui.theme.LocalUi
 import com.namecraft.ui.theme.NameCraftTheme
 
@@ -99,6 +100,11 @@ fun App(
     var showActivityLog by remember { mutableStateOf(false) }
     var compactTab by remember { mutableStateOf(0) }
 
+    val systemColors = remember(dynamicLightColorScheme, dynamicDarkColorScheme) {
+        if (dynamicLightColorScheme == null || dynamicDarkColorScheme == null) null
+        else SystemColors(dynamicLightColorScheme, dynamicDarkColorScheme)
+    }
+
     LaunchedEffect(state.statusBanner) {
         val message = state.statusBanner ?: return@LaunchedEffect
         val result = snackbar.showSnackbar(
@@ -118,15 +124,31 @@ fun App(
                 Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
                 val isWide = maxWidth >= 760.dp
+                val settingsPanel: @Composable (Modifier) -> Unit = { modifier ->
+                    SettingsPanel(
+                        settings = state.settings,
+                        platform = state.platformInfo,
+                        systemColors = systemColors,
+                        showExample = !isWide || state.visiblePreviewItems.isEmpty(),
+                        onChange = controller::updateSettings,
+                        onReset = controller::resetSettings,
+                        onClose = { controller.setSettingsOpen(false) },
+                        modifier = modifier,
+                        initialPage = initialSettingsPage,
+                    )
+                }
                 Column(Modifier.fillMaxSize()) {
                     TopBar(state, controller, isWide, onOpenLog = { showActivityLog = true })
                     HorizontalDivider(color = colors.outlineVariant)
                     if (isWide) {
                         Row(Modifier.weight(1f)) {
-                            RulesPane(state, controller, Modifier.width(332.dp).fillMaxHeight())
+                            if (state.isSettingsOpen) settingsPanel(Modifier.width(400.dp).fillMaxHeight())
+                            else RulesPane(state, controller, Modifier.width(332.dp).fillMaxHeight())
                             VerticalDivider(color = colors.outlineVariant)
                             PreviewPane(state, controller, Modifier.weight(1f).fillMaxHeight())
                         }
+                    } else if (state.isSettingsOpen) {
+                        settingsPanel(Modifier.weight(1f).fillMaxWidth())
                     } else {
                         Box(Modifier.weight(1f)) {
                             if (compactTab == 0) RulesPane(state, controller, Modifier.fillMaxSize())
@@ -151,17 +173,6 @@ fun App(
                     onCopyLog = { controller.copyText(controller.formatActivityLogText()) },
                     onClearLog = controller::clearActivityLog,
                     onDismiss = { showActivityLog = false },
-                )
-            }
-            if (state.isSettingsOpen) {
-                SettingsDialog(
-                    settings = state.settings,
-                    platform = state.platformInfo,
-                    systemColorsAvailable = dynamicLightColorScheme != null,
-                    onChange = controller::updateSettings,
-                    onReset = controller::resetSettings,
-                    onDismiss = { controller.setSettingsOpen(false) },
-                    initialPage = initialSettingsPage,
                 )
             }
             if (state.isConfirmingRename) {
@@ -217,7 +228,7 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
             }
         }
         IconAction(Icons.Rounded.History, s.activityLog, onOpenLog)
-        IconAction(Icons.Rounded.Settings, s.settings, { controller.setSettingsOpen(true) })
+        IconAction(Icons.Rounded.Settings, s.settings, { controller.setSettingsOpen(!state.isSettingsOpen) })
     }
 }
 

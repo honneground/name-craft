@@ -45,7 +45,7 @@ data class AppSettings(
     /** Android 12+: follow the wallpaper instead of [accent]. */
     val useSystemColors: Boolean = true,
     val darkStyle: DarkStyle = DarkStyle.DARK,
-    val surfaceTint: SurfaceTint = SurfaceTint.NEUTRAL,
+    val surfaceTint: SurfaceTint = SurfaceTint.SUBTLE,
     val highContrast: Boolean = false,
     val corners: CornerStyle = CornerStyle.ROUNDED,
     val density: UiDensity = UiDensity.COMFORTABLE,

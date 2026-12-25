@@ -51,7 +51,7 @@ private fun lightScheme(settings: AppSettings, accent: Oklch, gray: (Double) -> 
     return lightColorScheme(
         primary = primary,
         onPrimary = Color.White,
-        primaryContainer = Oklch(0.93, minOf(accent.c, 0.045), accent.h).toColor(),
+        primaryContainer = Oklch(0.915, minOf(accent.c, 0.055), accent.h).toColor(),
         onPrimaryContainer = Oklch(0.33, minOf(accent.c, 0.14), accent.h).toColor(),
         inversePrimary = Oklch(0.8, minOf(accent.c, 0.12), accent.h).toColor(),
         secondary = onSurfaceVariant,

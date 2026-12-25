@@ -100,7 +100,12 @@ fun main() = application {
         onPreviewKeyEvent = { event ->
             val ctrl = event.isCtrlPressed || event.isMetaPressed
             when {
-                event.type != KeyEventType.KeyDown || !ctrl -> false
+                event.type != KeyEventType.KeyDown -> false
+                event.key == Key.Escape && uiState.isSettingsOpen && !uiState.isConfirmingRename -> {
+                    controller.setSettingsOpen(false)
+                    true
+                }
+                !ctrl -> false
                 event.key == Key.Equals || event.key == Key.NumPadAdd -> {
                     controller.zoom(1)
                     true
@@ -114,9 +119,9 @@ fun main() = application {
                     true
                 }
                 // The rest acts on the files behind an open dialog.
-                uiState.isSettingsOpen || uiState.isConfirmingRename -> false
+                uiState.isConfirmingRename -> false
                 event.key == Key.Comma -> {
-                    controller.setSettingsOpen(true)
+                    controller.setSettingsOpen(!uiState.isSettingsOpen)
                     true
                 }
                 event.key == Key.O -> {
