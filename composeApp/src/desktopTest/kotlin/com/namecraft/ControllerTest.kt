@@ -1,6 +1,7 @@
 package com.namecraft
 
 import com.namecraft.engine.RenameOperations
+import com.namecraft.model.EditorMode
 import com.namecraft.model.RenameTarget
 import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
@@ -19,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.nio.file.Files
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -202,5 +204,24 @@ class ControllerTest {
 
         c.loadSource { sub, progress -> DesktopFileSystem().loadDroppedFiles(listOf(files), sub, progress) }
         assertEquals(2, c.settled { it.canRenameFolders }.previewItems.size)
+    }
+
+    /** An older preview that finishes late must not pass for the current one. */
+    @Test
+    fun aSettledPreviewAlwaysShowsTheCurrentRules() = runBlocking {
+        create("a.txt", "b.txt", "c.txt")
+        val c = controller()
+        c.drop("a.txt", "b.txt", "c.txt")
+        c.updateSimpleConfig { it.copy(prefix = "p_") }
+        c.settled { it.summary.changedCount == 3 }
+        val random = Random(1)
+        repeat(20_000) {
+            c.setEditorMode(EditorMode.SIMPLE)
+            // The next change comes while this one is being computed, at any point of that.
+            val next = System.nanoTime() + random.nextLong(200_000)
+            while (System.nanoTime() < next) Thread.onSpinWait()
+            c.setEditorMode(EditorMode.ADVANCED)
+            assertEquals("a.txt", c.settled().previewItems.first().newName)
+        }
     }
 }

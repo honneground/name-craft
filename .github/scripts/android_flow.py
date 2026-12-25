@@ -86,6 +86,8 @@ def expect(names):
 ORIGINAL = ["IMG_1.jpg", "IMG_2.jpg", "notes.txt"]
 RENAMED = ["trip_" + name for name in ORIGINAL]
 
+# The launcher of a slow emulator may stop responding; its message would cover the app.
+shell("settings put global hide_error_dialogs 1")
 adb("install", "-r", "-g", APK)
 shell(f"rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {FOLDER} && for f in {' '.join(ORIGINAL)}; do echo $f > $f; done")
 shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")

@@ -102,6 +102,8 @@ data class NameCraftUiState(
     val summary: PreviewSummary = PreviewSummary(),
     /** True while [previewItems] does not reflect the current rules, filter or items yet. */
     val isPreviewStale: Boolean = false,
+    /** Counts the changes that outdate the preview, so a late result of an earlier one is recognized. */
+    val previewRequest: Int = 0,
     /**
      * True after a rename until the rules change or other items are loaded. The rules rest so that
      * a second click cannot add the same prefix twice.
@@ -145,6 +147,8 @@ data class NameCraftUiState(
             else -> previewItems
         }
     }
+
+    fun withOutdatedPreview() = copy(isPreviewStale = true, previewRequest = previewRequest + 1)
 
     val canExecute: Boolean
         get() = !isScanning &&
@@ -258,7 +262,7 @@ class NameCraftController(
         val reordered = sortFields(after) != sortFields(before)
         if (reordered) {
             _state.update {
-                it.copy(allItems = it.allItems.sortedWith(NaturalOrder.fileItems(after)), isPreviewStale = true)
+                it.copy(allItems = it.allItems.sortedWith(NaturalOrder.fileItems(after))).withOutdatedPreview()
             }
         }
         val namesAffected = after.takenNames != before.takenNames || after.copySuffix != before.copySuffix ||
@@ -402,8 +406,6 @@ class NameCraftController(
                 rootRef = source.rootRef,
                 rootLabel = source.label,
                 allItems = items,
-                // Together with the items, so nobody sees them next to the previous preview.
-                isPreviewStale = true,
                 selectionRefs = source.selectionRefs,
                 occupiedNames = source.occupiedNames,
                 sourceNote = source.note,
@@ -412,7 +414,8 @@ class NameCraftController(
                 scannedCount = items.size,
                 rulesApplied = false,
                 issuesOnly = false,
-            )
+                // Together with the items, so nobody sees them next to the previous preview.
+            ).withOutdatedPreview()
         }
         schedulePreview(immediate = true)
         persistSession()
@@ -834,13 +837,12 @@ class NameCraftController(
                 _state.update {
                     it.copy(
                         isExecuting = false,
-                        isPreviewStale = true,
                         allItems = source?.items?.arranged() ?: it.allItems,
                         occupiedNames = source?.occupiedNames ?: it.occupiedNames,
-                    )
+                    ).withOutdatedPreview()
                 }
             } catch (e: Throwable) {
-                _state.update { it.copy(isExecuting = false, isPreviewStale = true) }
+                _state.update { it.copy(isExecuting = false).withOutdatedPreview() }
                 showBanner(e.message ?: "Rescan failed", offersUndo = _state.value.bannerOffersUndo)
             }
             // Back to the UI scope, which owns the preview job.
@@ -881,7 +883,7 @@ class NameCraftController(
 
     private fun schedulePreview(immediate: Boolean = false) {
         previewJob?.cancel()
-        _state.update { it.copy(isPreviewStale = true) }
+        _state.update { it.withOutdatedPreview() }
         scheduleSessionSave()
         previewJob = scope.launch {
             if (!immediate) {
@@ -901,7 +903,8 @@ class NameCraftController(
                 )
             }
             _state.update {
-                it.copy(
+                if (it.previewRequest != snap.previewRequest) it
+                else it.copy(
                     previewItems = output.allItems,
                     summary = output.summary,
                     isPreviewStale = false,

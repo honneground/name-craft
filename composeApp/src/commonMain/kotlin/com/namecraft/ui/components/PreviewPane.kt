@@ -317,7 +317,7 @@ internal fun PreviewRow(
             Row(
                 modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(IconGap),
-                verticalAlignment = if (isWide) Alignment.CenterVertically else Alignment.Top,
+                verticalAlignment = if (isWide || !entry.isChanged) Alignment.CenterVertically else Alignment.Top,
             ) {
                 if (settings.showIcons) ItemIcon(entry.item)
                 Column {
