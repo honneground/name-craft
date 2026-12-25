@@ -22,6 +22,17 @@ object DiffAlgorithm {
             return DiffResult(unchanged, unchanged)
         }
 
+        // A suffix can match by accident: in `IMG_1.jpg` -> `Trip_1_001.jpg` the last 1 is new. Keeping
+        // only the extension fixed finds the real one, which shows as no more pieces.
+        val full = diff(oldText, newText, maxSuffix = Int.MAX_VALUE)
+        val dot = oldText.lastIndexOf('.')
+        val byExtension = diff(oldText, newText, maxSuffix = if (dot > 0) oldText.length - dot else 0)
+        return if (byExtension.pieces <= full.pieces) byExtension else full
+    }
+
+    private val DiffResult.pieces get() = oldSegments.size + newSegments.size
+
+    private fun diff(oldText: String, newText: String, maxSuffix: Int): DiffResult {
         val minLen = minOf(oldText.length, newText.length)
         var prefixLen = 0
         while (prefixLen < minLen && oldText[prefixLen] == newText[prefixLen]) {
@@ -30,7 +41,7 @@ object DiffAlgorithm {
 
         var oldEnd = oldText.length
         var newEnd = newText.length
-        while (oldEnd > prefixLen && newEnd > prefixLen && oldText[oldEnd - 1] == newText[newEnd - 1]) {
+        while (oldText.length - oldEnd < maxSuffix && oldEnd > prefixLen && newEnd > prefixLen && oldText[oldEnd - 1] == newText[newEnd - 1]) {
             oldEnd--
             newEnd--
         }

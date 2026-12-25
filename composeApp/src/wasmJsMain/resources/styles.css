@@ -4,12 +4,12 @@ html, body {
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #F2F4FA;
+    background-color: #FAFAFA;
 }
 
 @media (prefers-color-scheme: dark) {
     html, body {
-        background-color: #101218;
+        background-color: #141414;
     }
 }
 

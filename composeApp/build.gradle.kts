@@ -101,6 +101,8 @@ compose.resources {
 compose.desktop {
     application {
         mainClass = "com.namecraft.MainKt"
+        // WindowsTitleBar calls the system library for window decorations.
+        jvmArgs("--enable-native-access=ALL-UNNAMED")
 
         nativeDistributions {
             targetFormats(
@@ -116,14 +118,17 @@ compose.desktop {
             modules("java.desktop", "java.logging", "java.naming")
 
             windows {
+                iconFile.set(project.file("icons/icon.ico"))
                 menuGroup = "Name Craft"
                 upgradeUuid = "b84c7c9e-3a41-4f5b-9f0c-7c2f0c5b8c21"
                 shortcut = true
             }
             macOS {
+                iconFile.set(project.file("icons/icon.icns"))
                 bundleID = "com.namecraft.app"
             }
             linux {
+                iconFile.set(project.file("icons/icon.png"))
                 packageName = "name-craft"
                 debMaintainer = "maintainers@namecraft.local"
             }

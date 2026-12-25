@@ -8,753 +8,521 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.namecraft.engine.DateFormatter
+import com.namecraft.engine.SizeFormatter
 import com.namecraft.i18n.LocalAppStrings
+import com.namecraft.model.AppSettings
+import com.namecraft.model.ChangeHighlight
 import com.namecraft.model.DiffSegment
 import com.namecraft.model.DiffType
+import com.namecraft.model.FileItem
 import com.namecraft.model.IssueSeverity
 import com.namecraft.model.PreviewItem
-import com.namecraft.model.PreviewSummary
 import com.namecraft.model.RenameTarget
+import com.namecraft.model.SortKey
+import com.namecraft.state.NameCraftController
+import com.namecraft.state.NameCraftUiState
+import com.namecraft.ui.theme.DiffColors
 import com.namecraft.ui.theme.LocalDiffColors
+import com.namecraft.ui.theme.LocalUi
+
+private val SizeColumn = 76.dp
+private val DateColumn = 122.dp
+private val ColumnGap = 16.dp
+
+@Composable
+fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val hasSource = state.rootRef != null
+    BoxWithConstraints(modifier.background(colors.surfaceContainerLowest)) {
+        val isWide = maxWidth >= 540.dp
+        val singleRow = maxWidth >= 740.dp
+        val columns = VisibleColumns(
+            size = state.settings.showSize && maxWidth >= 640.dp,
+            modified = state.settings.showModified && maxWidth >= 740.dp,
+        )
+        Column(Modifier.fillMaxSize()) {
+            if (hasSource) {
+                Toolbar(state, controller, isWide, singleRow)
+                Line()
+            }
+            if (isWide && hasSource) {
+                ColumnHeader(state.settings, columns, controller::sortBy)
+                Line()
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (!hasSource) {
+                    if (!state.isScanning) StartScreen(state, controller)
+                } else if (state.visiblePreviewItems.isEmpty()) {
+                    if (!state.isScanning && !state.isPreviewStale) NothingToShow(state)
+                } else {
+                    PreviewList(state, columns, isWide)
+                }
+            }
+            Progress(state, controller)
+            if (hasSource || state.undoStack.isNotEmpty()) {
+                Line()
+                ActionBar(state, controller, isWide)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Line() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PreviewPane(
-    items: List<PreviewItem>,
-    summary: PreviewSummary,
-    hasSourceLoaded: Boolean,
-    filterQuery: String,
-    target: RenameTarget,
-    includeSubfolders: Boolean,
-    includeHidden: Boolean,
-    changedOnly: Boolean,
-    isScanning: Boolean,
-    scannedCount: Int,
-    isExecuting: Boolean,
-    executionDone: Int,
-    executionTotal: Int,
-    canExecute: Boolean,
-    undoCount: Int,
-    rulesApplied: Boolean,
-    issuesOnly: Boolean,
-    supportsDrop: Boolean,
-    supportsFilePicking: Boolean,
-    onOpenFolder: () -> Unit,
-    onAddFiles: () -> Unit,
-    onToggleIssuesOnly: (Boolean) -> Unit,
-    onReapplyRules: () -> Unit,
-    onFilterChange: (String) -> Unit,
-    onTargetChange: (RenameTarget) -> Unit,
-    onToggleSubfolders: (Boolean) -> Unit,
-    onToggleHidden: (Boolean) -> Unit,
-    onToggleChangedOnly: (Boolean) -> Unit,
-    onCancelScan: () -> Unit,
-    onExecute: () -> Unit,
-    onUndo: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, isWide: Boolean, singleRow: Boolean) {
     val s = LocalAppStrings.current
-    val diffColors = LocalDiffColors.current
-
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isWidePreview = maxWidth >= 560.dp
-
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Integrated slim filter + scope toolbar
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (isWidePreview) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CompactTextField(
-                            value = filterQuery,
-                            onValueChange = onFilterChange,
-                            placeholder = s.filterPlaceholder,
-                            leadingIcon = Icons.Rounded.Search,
-                            showClearButton = true,
-                            height = 34.dp,
-                            cornerRadius = 50.dp,
-                            modifier = Modifier.weight(1f),
-                        )
-                        PillSegmentedControl(
-                            options = listOf(RenameTarget.FILES_ONLY, RenameTarget.FOLDERS_ONLY, RenameTarget.BOTH),
-                            selected = target,
-                            onSelect = onTargetChange,
-                            labelOf = {
-                                when (it) {
-                                    RenameTarget.FILES_ONLY -> s.targetFiles
-                                    RenameTarget.FOLDERS_ONLY -> s.targetFolders
-                                    RenameTarget.BOTH -> s.targetBoth
-                                }
-                            },
-                            height = 32.dp,
-                            expandItems = false,
-                        )
-                        CompactTogglePill(
-                            label = s.includeSubfolders,
-                            checked = includeSubfolders,
-                            onCheckedChange = onToggleSubfolders,
-                            height = 30.dp,
-                        )
-                        CompactTogglePill(
-                            label = s.includeHidden,
-                            checked = includeHidden,
-                            onCheckedChange = onToggleHidden,
-                            height = 30.dp,
-                        )
-                        CompactTogglePill(
-                            label = s.changedOnly,
-                            checked = changedOnly,
-                            onCheckedChange = onToggleChangedOnly,
-                            height = 30.dp,
-                        )
-                    }
-                } else {
-                    CompactTextField(
-                        value = filterQuery,
-                        onValueChange = onFilterChange,
-                        placeholder = s.filterPlaceholder,
-                        leadingIcon = Icons.Rounded.Search,
-                        showClearButton = true,
-                        height = 38.dp,
-                        cornerRadius = 50.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        PillSegmentedControl(
-                            options = listOf(RenameTarget.FILES_ONLY, RenameTarget.FOLDERS_ONLY, RenameTarget.BOTH),
-                            selected = target,
-                            onSelect = onTargetChange,
-                            labelOf = {
-                                when (it) {
-                                    RenameTarget.FILES_ONLY -> s.targetFiles
-                                    RenameTarget.FOLDERS_ONLY -> s.targetFolders
-                                    RenameTarget.BOTH -> s.targetBoth
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 30.dp,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            CompactTogglePill(
-                                label = s.includeSubfolders,
-                                checked = includeSubfolders,
-                                onCheckedChange = onToggleSubfolders,
-                                height = 28.dp,
-                            )
-                            CompactTogglePill(
-                                label = s.includeHidden,
-                                checked = includeHidden,
-                                onCheckedChange = onToggleHidden,
-                                height = 28.dp,
-                            )
-                            CompactTogglePill(
-                                label = s.changedOnly,
-                                checked = changedOnly,
-                                onCheckedChange = onToggleChangedOnly,
-                                height = 28.dp,
-                            )
-                        }
-                    }
+    val ui = LocalUi.current
+    val filter: @Composable (Modifier) -> Unit = {
+        AppTextField(
+            value = state.filterQuery,
+            onValueChange = controller::setFilterQuery,
+            placeholder = s.filterPlaceholder,
+            leadingIcon = Icons.Rounded.Search,
+            clearable = true,
+            modifier = it,
+        )
+    }
+    val target: @Composable (Modifier) -> Unit = {
+        Segmented(
+            options = listOf(RenameTarget.FILES_ONLY, RenameTarget.FOLDERS_ONLY, RenameTarget.BOTH),
+            selected = state.target,
+            onSelect = controller::setTarget,
+            labelOf = { option ->
+                when (option) {
+                    RenameTarget.FILES_ONLY -> s.targetFiles
+                    RenameTarget.FOLDERS_ONLY -> s.targetFolders
+                    RenameTarget.BOTH -> s.targetBoth
                 }
-
-                if (isScanning) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = s.scanningLabel(scannedCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))
-                        }
-                        TextButton(onClick = onCancelScan) { Text(s.cancel) }
-                    }
+            },
+            modifier = it,
+            fill = !isWide,
+        )
+    }
+    val options: @Composable () -> Unit = {
+        CheckOption(s.includeSubfolders, state.includeSubfolders, controller::setIncludeSubfolders)
+        CheckOption(s.includeHidden, state.includeHidden, controller::setIncludeHidden)
+        CheckOption(s.changedOnly, state.changedOnly, controller::setChangedOnly)
+    }
+    if (singleRow) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            horizontalArrangement = Arrangement.spacedBy(ui.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            filter(Modifier.weight(1f))
+            target(Modifier)
+            options()
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            verticalArrangement = Arrangement.spacedBy(ui.gap),
+        ) {
+            if (isWide) {
+                Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
+                    filter(Modifier.weight(1f))
+                    target(Modifier)
                 }
-
-                if (isExecuting) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = s.executingLabel(executionDone, executionTotal),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        val progress = if (executionTotal > 0) executionDone.toFloat() / executionTotal else 0f
-                        LinearProgressIndicator(
-                            progress = { progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(3.dp),
-                        )
-                    }
-                }
+            } else {
+                filter(Modifier.fillMaxWidth())
+                target(Modifier.fillMaxWidth())
             }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            // Column Header + Compact Status Pills (aligned pixel-for-pixel with diff columns)
-            val statPills: @Composable () -> Unit = {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MiniStatPill(
-                        text = s.summaryTotal(summary.totalMatched),
-                        bg = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        fg = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (summary.changedCount > 0) {
-                        MiniStatPill(
-                            text = s.summaryChanged(summary.changedCount),
-                            bg = MaterialTheme.colorScheme.primaryContainer,
-                            fg = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
-                    if (summary.blockingCount > 0) {
-                        MiniStatPill(
-                            text = s.summaryConflicts(summary.blockingCount),
-                            bg = MaterialTheme.colorScheme.errorContainer,
-                            fg = MaterialTheme.colorScheme.onErrorContainer,
-                            onClick = { onToggleIssuesOnly(!issuesOnly) },
-                        )
-                    }
-                    if (summary.warningCount > 0) {
-                        MiniStatPill(
-                            text = s.summaryWarnings(summary.warningCount),
-                            bg = diffColors.warningBg,
-                            fg = diffColors.warningFg,
-                            onClick = { onToggleIssuesOnly(!issuesOnly) },
-                        )
-                    }
-                }
-            }
-            if (hasSourceLoaded) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.75f))
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isWidePreview) {
-                    Spacer(Modifier.width(24.dp))
-                    Text(
-                        text = s.currentNameHeader.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.5.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(33.dp))
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = s.newNameHeader.uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.5.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        statPills()
-                    }
-                } else {
-                    Text(
-                        text = "${s.currentNameHeader} → ${s.newNameHeader}".uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.5.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    statPills()
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            }
-
-            // High-Density Flat Diff List
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    !hasSourceLoaded && !isScanning -> {
-                        EmptyPreviewState(
-                            title = s.previewEmptyTitle,
-                            subtitle = s.previewEmptySubtitle,
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 8.dp),
-                            ) {
-                                Button(onClick = onOpenFolder) {
-                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(s.openFolder)
-                                }
-                                if (supportsFilePicking) {
-                                    OutlinedButton(onClick = onAddFiles) { Text(s.addFiles) }
-                                }
-                            }
-                            if (supportsDrop) {
-                                Text(
-                                    text = s.emptyDropHint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    items.isEmpty() && !isScanning -> {
-                        EmptyPreviewState(
-                            title = if (summary.totalMatched == 0) s.noItemsTitle else s.noChangesTitle,
-                            subtitle = if (summary.totalMatched == 0) s.noItemsSubtitle else s.noChangesSubtitle,
-                        )
-                    }
-                    else -> {
-                        val listState = rememberLazyListState()
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 2.dp),
-                        ) {
-                            items(
-                                items = items,
-                                key = { it.item.id },
-                            ) { entry ->
-                                DiffTableRow(
-                                    entry = entry,
-                                    isWide = isWidePreview,
-                                    showSubfolderPath = includeSubfolders,
-                                )
-                                HorizontalDivider(
-                                    thickness = 0.5.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                )
-                            }
-                        }
-                        ListScrollbar(
-                            state = listState,
-                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(2.dp),
-                        )
-                    }
-                }
-            }
-
-            // Sticky Footer Action Bar
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f).padding(end = 12.dp),
-                ) {
-                    val dotColor = when {
-                        summary.blockingCount > 0 -> MaterialTheme.colorScheme.error
-                        isExecuting || summary.changedCount > 0 -> MaterialTheme.colorScheme.primary
-                        rulesApplied -> diffColors.addedFg
-                        else -> MaterialTheme.colorScheme.outline
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
-                    Text(
-                        text = when {
-                            isExecuting -> s.executingFooter
-                            rulesApplied -> if (isWidePreview) s.rulesAppliedHint else s.rulesAppliedHintCompact
-                            summary.blockingCount > 0 -> s.blockingDisabledHint
-                            isWidePreview -> s.statusReady
-                            else -> s.statusReadyCompact
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = if (summary.blockingCount > 0) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (issuesOnly || summary.blockingCount > 0) {
-                        TextButton(
-                            onClick = { onToggleIssuesOnly(!issuesOnly) },
-                            contentPadding = PaddingValues(horizontal = 10.dp),
-                            modifier = Modifier.height(32.dp),
-                        ) {
-                            Text(if (issuesOnly) s.showAllItems else s.showIssuesOnly, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (undoCount > 0) {
-                        FilledTonalButton(
-                            onClick = onUndo,
-                            enabled = !isExecuting && !isScanning,
-                            shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            modifier = Modifier.height(36.dp),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(s.undoWithCount(undoCount), style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    if (rulesApplied) {
-                        OutlinedButton(
-                            onClick = onReapplyRules,
-                            enabled = !isExecuting && !isScanning,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            modifier = Modifier.height(36.dp),
-                        ) {
-                            Text(s.applyAgain, style = MaterialTheme.typography.labelMedium)
-                        }
-                    } else {
-                        Button(
-                            onClick = onExecute,
-                            enabled = canExecute,
-                            shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                            modifier = Modifier.height(36.dp),
-                        ) {
-                            Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(s.renameButton(summary.changedCount), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(ui.gap)) { options() }
         }
     }
 }
 
-@Composable
-private fun DiffTableRow(
-    entry: PreviewItem,
-    isWide: Boolean,
-    showSubfolderPath: Boolean,
-) {
-    val diffColors = LocalDiffColors.current
-    val rowBg = when {
-        entry.hasBlockingIssue -> diffColors.errorRowWash
-        entry.isChanged -> diffColors.changedRowWash
-        else -> Color.Transparent
-    }
-    val monoStyle = MaterialTheme.typography.bodySmall.copy(
-        fontFamily = FontFamily.Monospace,
-        fontSize = 12.5.sp,
-        lineHeight = 18.sp,
-    )
+internal data class VisibleColumns(val size: Boolean, val modified: Boolean)
 
+@Composable
+private fun ColumnHeader(settings: AppSettings, columns: VisibleColumns, onSort: (SortKey) -> Unit) {
+    val s = LocalAppStrings.current
+    val ui = LocalUi.current
+
+    @Composable
+    fun title(text: String, key: SortKey?, modifier: Modifier, end: Boolean = false) {
+        val active = key != null && settings.sortKey == key
+        Row(
+            modifier = modifier
+                .then(if (key != null) Modifier.clickable(role = Role.Button) { onSort(key) } else Modifier)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp, if (end) Alignment.End else Alignment.Start),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            if (active) {
+                Icon(
+                    imageVector = if (settings.sortDescending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge),
+        horizontalArrangement = Arrangement.spacedBy(ColumnGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        title(s.currentNameHeader, SortKey.NAME, Modifier.weight(1f).padding(start = if (settings.showIcons) 25.dp else 0.dp))
+        title(s.newNameHeader, null, Modifier.weight(1f))
+        if (columns.size) title(s.sizeHeader, SortKey.SIZE, Modifier.width(SizeColumn), end = true)
+        if (columns.modified) title(s.modifiedHeader, SortKey.MODIFIED, Modifier.width(DateColumn))
+    }
+}
+
+@Composable
+private fun PreviewList(state: NameCraftUiState, columns: VisibleColumns, isWide: Boolean) {
+    val settings = state.settings
+    val listState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            itemsIndexed(state.visiblePreviewItems, key = { _, entry -> entry.item.id }) { index, entry ->
+                PreviewRow(entry, settings, columns, isWide, index % 2 == 1, state.includeSubfolders)
+                if (settings.showGridLines) Line()
+            }
+        }
+        ListScrollbar(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(2.dp))
+    }
+}
+
+@Composable
+internal fun PreviewRow(
+    entry: PreviewItem,
+    settings: AppSettings,
+    columns: VisibleColumns,
+    isWide: Boolean,
+    isOdd: Boolean,
+    showPath: Boolean,
+) {
+    val ui = LocalUi.current
+    val colors = MaterialTheme.colorScheme
+    val background = when {
+        entry.hasBlockingIssue -> colors.errorContainer.copy(alpha = 0.45f)
+        settings.stripedRows && isOdd -> colors.surfaceContainerLow
+        else -> colors.surfaceContainerLowest
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(rowBg)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .background(background)
+            .padding(horizontal = ui.edge, vertical = ui.rowPadding),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        if (isWide) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(ColumnGap),
+            verticalAlignment = if (isWide) Alignment.CenterVertically else Alignment.Top,
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                verticalAlignment = if (isWide) Alignment.CenterVertically else Alignment.Top,
             ) {
-                Icon(
-                    imageVector = if (entry.item.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = if (entry.item.isDirectory) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
-                Spacer(Modifier.width(9.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    if (showSubfolderPath && entry.item.relativeParentPath.isNotEmpty()) {
+                if (settings.showIcons) ItemIcon(entry.item)
+                Column {
+                    if (showPath && entry.item.relativeParentPath.isNotEmpty()) {
                         Text(
                             text = entry.item.relativeParentPath + "/",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = buildDiffText(entry.oldDiff, diffColors.addedBg, diffColors.addedFg, diffColors.removedBg, diffColors.removedFg),
-                        style = monoStyle,
-                        color = if (entry.isChanged) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Name(entry.oldDiff, settings, entry.isChanged && !isWide, isWide)
+                    if (!isWide && entry.isChanged) NewName(entry, settings, isWide = false)
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.padding(horizontal = 10.dp).size(13.dp),
-                    tint = if (entry.isChanged) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant,
-                )
-                Text(
-                    text = buildDiffText(entry.newDiff, diffColors.addedBg, diffColors.addedFg, diffColors.removedBg, diffColors.removedFg),
-                    style = monoStyle.copy(fontWeight = if (entry.isChanged) FontWeight.Medium else FontWeight.Normal),
-                    color = when {
-                        entry.hasBlockingIssue -> MaterialTheme.colorScheme.error
-                        entry.isChanged -> MaterialTheme.colorScheme.onSurface
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
             }
-        } else {
-            // Compact mobile 2-line layout so long names breathe comfortably.
+            if (isWide) {
+                Box(Modifier.weight(1f)) { if (entry.isChanged) NewName(entry, settings, isWide = true) }
+            }
+            if (columns.size) {
+                val size = if (entry.item.isDirectory) "" else SizeFormatter.format(entry.item.sizeBytes, settings.sizeFormat)
+                Detail(size, SizeColumn, TextAlign.End)
+            }
+            if (columns.modified) {
+                Detail(DateFormatter.localDateTime(entry.item.lastModifiedMillis, settings.dateStyle), DateColumn, TextAlign.Start)
+            }
+        }
+        for (issue in entry.issues) {
+            val blocking = issue.severity == IssueSeverity.BLOCKING
+            val color = if (blocking) colors.error else LocalDiffColors.current.warningFg
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.padding(start = if (settings.showIcons) 25.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Icon(
-                    imageVector = if (entry.item.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = if (entry.item.isDirectory) MaterialTheme.colorScheme.tertiary
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    if (showSubfolderPath && entry.item.relativeParentPath.isNotEmpty()) {
-                        Text(
-                            text = entry.item.relativeParentPath + "/",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Text(
-                        text = buildDiffText(entry.oldDiff, diffColors.addedBg, diffColors.addedFg, diffColors.removedBg, diffColors.removedFg),
-                        style = monoStyle,
-                        color = if (entry.isChanged) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (entry.isChanged || entry.hasBlockingIssue) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SubdirectoryArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = if (entry.hasBlockingIssue) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = buildDiffText(entry.newDiff, diffColors.addedBg, diffColors.addedFg, diffColors.removedBg, diffColors.removedFg),
-                        style = monoStyle.copy(fontWeight = FontWeight.Medium),
-                        color = if (entry.hasBlockingIssue) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-
-        if (entry.issues.isNotEmpty()) {
-            Column(
-                modifier = Modifier.padding(start = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                for (issue in entry.issues) {
-                    val isBlocking = issue.severity == IssueSeverity.BLOCKING
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isBlocking) Icons.Rounded.ErrorOutline else Icons.Rounded.WarningAmber,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = if (isBlocking) MaterialTheme.colorScheme.error else diffColors.warningFg,
-                        )
-                        Text(
-                            text = issue.message,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = if (isBlocking) MaterialTheme.colorScheme.error else diffColors.warningFg,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun buildDiffText(
-    segments: List<DiffSegment>,
-    addedBg: Color,
-    addedFg: Color,
-    removedBg: Color,
-    removedFg: Color,
-): AnnotatedString = buildAnnotatedString {
-    for (seg in segments) {
-        when (seg.type) {
-            DiffType.UNCHANGED -> append(seg.text)
-            DiffType.ADDED -> {
-                pushStyle(SpanStyle(background = addedBg, color = addedFg, fontWeight = FontWeight.SemiBold))
-                append(seg.text)
-                pop()
-            }
-            DiffType.REMOVED -> {
-                pushStyle(SpanStyle(background = removedBg, color = removedFg, textDecoration = TextDecoration.LineThrough))
-                append(seg.text)
-                pop()
+                Icon(if (blocking) Icons.Rounded.ErrorOutline else Icons.Rounded.WarningAmber, null, Modifier.size(14.dp), tint = color)
+                Text(issue.message, style = MaterialTheme.typography.bodySmall, color = color)
             }
         }
     }
 }
 
 @Composable
-private fun MiniStatPill(
-    text: String,
-    bg: Color,
-    fg: Color,
-    onClick: (() -> Unit)? = null,
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+private fun ItemIcon(item: FileItem) = Icon(
+    imageVector = if (item.isDirectory) Icons.Rounded.Folder else Icons.AutoMirrored.Rounded.InsertDriveFile,
+    contentDescription = null,
+    modifier = Modifier.padding(top = 1.dp).size(16.dp),
+    tint = if (item.isDirectory) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline,
+)
+
+@Composable
+private fun Detail(text: String, width: Dp, align: TextAlign) = Text(
+    text = text,
+    modifier = Modifier.width(width),
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    textAlign = align,
+    maxLines = 1,
+)
+
+@Composable
+private fun NewName(entry: PreviewItem, settings: AppSettings, isWide: Boolean) =
+    Name(entry.newDiff, settings, isSecondary = false, isWide)
+
+@Composable
+private fun Name(segments: List<DiffSegment>, settings: AppSettings, isSecondary: Boolean, isWide: Boolean) = Text(
+    text = diffText(segments, settings.changeHighlight, LocalDiffColors.current),
+    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalUi.current.nameFont),
+    color = if (isSecondary) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+    // Narrow screens wrap, so the end of a long name stays readable.
+    maxLines = if (isWide) 1 else 4,
+    overflow = TextOverflow.Ellipsis,
+)
+
+private fun diffText(segments: List<DiffSegment>, highlight: ChangeHighlight, colors: DiffColors): AnnotatedString =
+    buildAnnotatedString {
+        for (segment in segments) {
+            val added = segment.type == DiffType.ADDED
+            if (segment.type == DiffType.UNCHANGED || highlight == ChangeHighlight.OFF) {
+                append(segment.text)
+                continue
+            }
+            val style = SpanStyle(
+                color = if (added) colors.addedFg else colors.removedFg,
+                fontWeight = if (added && highlight == ChangeHighlight.TEXT) FontWeight.SemiBold else null,
+                textDecoration = if (added) null else TextDecoration.LineThrough,
+            )
+            val filled = highlight == ChangeHighlight.FILLED
+            withStyle(if (filled) style.copy(background = if (added) colors.addedBg else colors.removedBg) else style) {
+                append(segment.text)
+            }
+        }
+    }
+
+@Composable
+private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
+    if (!state.isScanning && !state.isExecuting) return
+    val s = LocalAppStrings.current
+    val ui = LocalUi.current
+    Line()
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = if (state.isExecuting) s.executingLabel(state.executionDone, state.executionTotal)
+                else s.scanningLabel(state.scannedCount),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val bar = Modifier.fillMaxWidth().height(3.dp)
+            if (state.isExecuting) {
+                val done = state.executionDone.toFloat() / state.executionTotal.coerceAtLeast(1)
+                LinearProgressIndicator(progress = { done.coerceIn(0f, 1f) }, modifier = bar)
+            } else {
+                LinearProgressIndicator(bar)
+            }
+        }
+        if (state.isScanning) AppButton(s.cancel, controller::cancelScan, kind = ButtonKind.PLAIN)
+    }
+}
+
+@Composable
+private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, isWide: Boolean) {
+    val s = LocalAppStrings.current
+    val ui = LocalUi.current
+    val idle = !state.isExecuting && !state.isScanning
+    val buttons: @Composable RowScope.() -> Unit = {
+        val grow = if (isWide) Modifier else Modifier.weight(1f)
+        if (state.undoStack.isNotEmpty()) {
+            AppButton(
+                text = s.undoWithCount(state.undoStack.size),
+                onClick = controller::undoLastBatch,
+                modifier = grow,
+                icon = Icons.AutoMirrored.Rounded.Undo,
+                enabled = idle,
+            )
+        }
+        if (state.rulesApplied) {
+            AppButton(s.applyAgain, controller::reapplyRules, grow, enabled = idle)
+        } else {
+            AppButton(
+                text = s.renameButton(state.summary.changedCount),
+                onClick = controller::requestRename,
+                modifier = grow,
+                kind = ButtonKind.PRIMARY,
+                enabled = state.canExecute,
+            )
+        }
+    }
+    if (isWide) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            horizontalArrangement = Arrangement.spacedBy(ui.gap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Status(state, controller, Modifier.weight(1f))
+            buttons()
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge, vertical = ui.gap),
+            verticalArrangement = Arrangement.spacedBy(ui.gap),
+        ) {
+            Status(state, controller, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) { buttons() }
+        }
+    }
+}
+
+@Composable
+private fun Status(state: NameCraftUiState, controller: NameCraftController, modifier: Modifier) {
+    val s = LocalAppStrings.current
+    val summary = state.summary
+    val blocked = summary.blockingCount > 0
+    Row(
+        modifier = modifier.heightIn(min = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-            fontWeight = FontWeight.SemiBold,
-            color = fg,
-            maxLines = 1,
+            text = when {
+                state.rootRef == null -> ""
+                state.rulesApplied -> s.rulesAppliedHint
+                blocked -> "${s.summaryConflicts(summary.blockingCount)}. ${s.blockingDisabledHint}"
+                else -> listOfNotNull(
+                    s.summaryTotal(summary.totalMatched),
+                    s.willChange(summary.changedCount).takeIf { state.activeRules.isNotEmpty() },
+                    s.warnings(summary.warningCount).takeIf { summary.warningCount > 0 },
+                ).joinToString(", ")
+            },
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
+        if (state.issuesOnly || blocked || summary.warningCount > 0) {
+            Text(
+                text = if (state.issuesOnly) s.showAllItems else s.showIssuesOnly,
+                modifier = Modifier
+                    .clip(LocalUi.current.cornerSmall)
+                    .clickable(role = Role.Button) { controller.setIssuesOnly(!state.issuesOnly) }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
-private fun EmptyPreviewState(
-    title: String,
-    subtitle: String,
-    actions: @Composable () -> Unit = {},
-) {
-    Box(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        contentAlignment = Alignment.Center,
-    ) {
+private fun StartScreen(state: NameCraftUiState, controller: NameCraftController) {
+    val s = LocalAppStrings.current
+    Message(s.previewEmptyTitle, s.previewEmptySubtitle) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            AppButton(s.openFolder, controller::openFolder, kind = ButtonKind.PRIMARY, icon = Icons.Rounded.FolderOpen)
+            if (state.platformInfo.supportsFilePicking) AppButton(s.addFiles, controller::addFiles)
+        }
+        val hint = if (state.platformInfo.supportsDragAndDrop) s.emptyDropHint else state.platformInfo.restrictionNote
+        if (hint != null) Hint(hint)
+    }
+}
+
+@Composable
+private fun NothingToShow(state: NameCraftUiState) {
+    val s = LocalAppStrings.current
+    if (state.summary.totalMatched == 0) Message(s.noItemsTitle, s.noItemsSubtitle)
+    else Message(s.noChangesTitle, s.noChangesSubtitle)
+}
+
+@Composable
+private fun Message(title: String, body: String, extra: @Composable () -> Unit = {}) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(
+            modifier = Modifier.widthIn(max = 420.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DriveFileRenameOutline,
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            actions()
+            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Hint(body)
+            extra()
         }
     }
 }
+
+@Composable
+private fun Hint(text: String) = Text(
+    text = text,
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    textAlign = TextAlign.Center,
+)

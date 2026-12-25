@@ -1,18 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4F52B2"/>
-      <stop offset="100%" stop-color="#008991"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <!-- Original filename tag (subtle translucent bar) -->
-  <rect x="92" y="138" width="196" height="52" rx="16" fill="#FFFFFF" fill-opacity="0.32"/>
-  <rect x="114" y="156" width="112" height="16" rx="8" fill="#FFFFFF" fill-opacity="0.8"/>
-  <!-- Arrow indicating safe rename transform -->
-  <path d="M180 256 L320 256 M282 218 L322 256 L282 294" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- New filename tag (solid bright bar) -->
-  <rect x="196" y="322" width="224" height="56" rx="18" fill="#FFFFFF"/>
-  <rect x="220" y="341" width="128" height="18" rx="9" fill="#4F52B2"/>
-  <circle cx="380" cy="350" r="10" fill="#008991"/>
+  <rect width="512" height="512" rx="116" fill="#2457F0"/>
+  <path d="M126 372V140L322 372" fill="none" stroke="#fff" stroke-width="56" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M352 116V396M306 116H398M306 396H398" fill="none" stroke="#2457F0" stroke-width="70" stroke-linecap="round"/>
+  <path d="M352 116V396M306 116H398M306 396H398" fill="none" stroke="#FFC24B" stroke-width="40" stroke-linecap="round"/>
 </svg>

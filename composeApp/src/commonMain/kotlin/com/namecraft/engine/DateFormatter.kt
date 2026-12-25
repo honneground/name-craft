@@ -1,5 +1,6 @@
 package com.namecraft.engine
 
+import com.namecraft.model.DateStyle
 import com.namecraft.platform.utcOffsetMillis
 
 /**
@@ -13,6 +14,18 @@ object DateFormatter {
 
     fun localIsoDate(epochMillis: Long): String =
         if (epochMillis <= 0L) "" else formatIsoDate(epochMillis + utcOffsetMillis(epochMillis))
+
+    /** Date and time to the minute, as shown in the file list. */
+    fun localDateTime(epochMillis: Long, style: DateStyle): String {
+        if (epochMillis <= 0L) return ""
+        val (year, month, day) = localIsoDate(epochMillis).split('-')
+        val date = when (style) {
+            DateStyle.ISO -> "$year-$month-$day"
+            DateStyle.DAY_FIRST -> "$day/$month/$year"
+            DateStyle.MONTH_FIRST -> "$month/$day/$year"
+        }
+        return "$date ${localTimeOfDay(epochMillis).take(5)}"
+    }
 
     fun localTimeOfDay(epochMillis: Long): String =
         if (epochMillis <= 0L) "" else formatTimeOfDay(epochMillis + utcOffsetMillis(epochMillis))
