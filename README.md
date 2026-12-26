@@ -114,7 +114,7 @@ Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android
 
 - **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`. On Windows, macOS and Linux it runs all tests, builds the installer, installs it and starts the program. On Android 8 and 15 emulators it opens a folder, renames its files and undoes that. It also makes the Kotlin/Wasm production build.
 - **Web PWA** (`.github/workflows/pages.yml`): Automatically builds and deploys the offline-capable Kotlin/Wasm Progressive Web App to GitHub Pages on every push to `main`.
-- **Release** (`.github/workflows/release.yml`): A `v*` tag builds the Windows, macOS, Linux, Android and web files, starts the programs, and leaves a draft release with `SHA256SUMS.txt` to be published by hand. The tag must match the version in both `build.gradle.kts` files, and the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` secrets must be set. Started by hand from the Actions page, it does the same without making a release.
+- **Release** (`.github/workflows/release.yml`): A `v*` tag builds the Windows, macOS, Linux, Android and web files, starts the programs, and leaves a draft release with `SHA256SUMS.txt` to be published by hand. The tag must match `appVersion` in `gradle.properties`, and the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` secrets must be set. Started by hand from the Actions page, it does the same without making a release.
 
 ## License
 

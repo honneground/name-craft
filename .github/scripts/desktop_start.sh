@@ -15,6 +15,9 @@ else case "$RUNNER_OS" in
     hdiutil attach -nobrowse -mountpoint /tmp/nc "$(ls $binaries/dmg/*.dmg)"
     cp -R "/tmp/nc/Name Craft.app" /tmp/
     hdiutil detach /tmp/nc
+    shown=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "/tmp/Name Craft.app/Contents/Info.plist")
+    echo "Version $shown"
+    test "$shown" = "$(sed -n 's/^appVersion=//p' gradle.properties)"
     program="/tmp/Name Craft.app/Contents/MacOS/Name Craft" ;;
   Windows)
     msi=$(cygpath -w "$(ls $PWD/$binaries/msi/*.msi)")

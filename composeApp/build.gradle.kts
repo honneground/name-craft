@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -98,6 +99,8 @@ compose.resources {
     generateResClass = always
 }
 
+val appVersion = providers.gradleProperty("appVersion").get()
+
 compose.desktop {
     application {
         mainClass = "com.namecraft.MainKt"
@@ -112,7 +115,7 @@ compose.desktop {
                 TargetFormat.Deb,
             )
             packageName = "Name Craft"
-            packageVersion = "1.0.0"
+            packageVersion = appVersion
             description = "Cross-platform offline batch file renamer"
             vendor = "Name Craft"
             modules("java.desktop", "java.instrument", "java.logging", "java.naming", "jdk.unsupported")
@@ -126,12 +129,33 @@ compose.desktop {
             macOS {
                 iconFile.set(project.file("icons/icon.icns"))
                 bundleID = "com.namecraft.app"
+                // The packaging tool refuses versions below 1 on a Mac. The task below puts the real one in.
+                if (appVersion.startsWith("0.")) packageVersion = "1.0.0"
             }
             linux {
                 iconFile.set(project.file("icons/icon.png"))
                 packageName = "name-craft"
                 debMaintainer = "maintainers@namecraft.local"
             }
+        }
+    }
+}
+
+if (appVersion.startsWith("0.") && System.getProperty("os.name").startsWith("Mac")) {
+    tasks.withType<AbstractJPackageTask>().matching { it.name == "createDistributableImpl" }.configureEach {
+        val version = appVersion
+        val app = destinationDir.map { it.dir("Name Craft.app").asFile }
+        doLast {
+            fun run(vararg command: String) {
+                val exit = ProcessBuilder(*command).inheritIO().start().waitFor()
+                check(exit == 0) { "${command.first()} failed with $exit" }
+            }
+            val bundle = app.get()
+            for (key in listOf("CFBundleShortVersionString", "CFBundleVersion")) {
+                run("/usr/libexec/PlistBuddy", "-c", "Set :$key $version", "$bundle/Contents/Info.plist")
+            }
+            // The change breaks the signature, and Apple Silicon starts nothing without one.
+            run("/usr/bin/codesign", "--force", "--deep", "--sign", "-", bundle.path)
         }
     }
 }

@@ -1,4 +1,4 @@
-The first release of Name Craft, which renames many files at once. New names appear in a preview first, nothing is ever overwritten, and Undo brings the old names back.
+The first, early release of Name Craft, which renames many files at once. New names appear in a preview first, nothing is ever overwritten, and Undo brings the old names back.
 
 ## Which file?
 

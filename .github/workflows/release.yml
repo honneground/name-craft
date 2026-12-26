@@ -20,15 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: read
-        name: Compare the versions of the app and the tag
+        name: Compare the version of the app and the tag
         run: |
-          desktop=$(sed -nE 's/.*packageVersion = "(.*)"/\1/p' composeApp/build.gradle.kts)
-          android=$(sed -nE 's/.*versionName = "(.*)"/\1/p' androidApp/build.gradle.kts)
-          echo "Desktop $desktop, Android $android, ref $GITHUB_REF"
-          test -n "$desktop"
-          test "$desktop" = "$android"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$desktop"; fi
-          echo "version=$desktop" >> "$GITHUB_OUTPUT"
+          version=$(sed -n 's/^appVersion=//p' gradle.properties)
+          echo "Version $version, ref $GITHUB_REF"
+          test -n "$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   windows:
     name: Windows (MSI & Portable)
@@ -189,6 +187,9 @@ jobs:
           mkdir -p dist
           cp androidApp/build/outputs/apk/release/androidApp-release.apk "dist/NameCraft-${{ needs.version.outputs.version }}-android.apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs dist/*.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging dist/*.apk > badging.txt
+          grep "^package:" badging.txt
+          grep -q "versionName='${{ needs.version.outputs.version }}'" badging.txt
       - uses: actions/upload-artifact@v4
         with:
           name: release-android
