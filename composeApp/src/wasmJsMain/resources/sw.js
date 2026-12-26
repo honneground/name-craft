@@ -1,4 +1,4 @@
-const CACHE_NAME = "namecraft-pwa-v8";
+const CACHE_NAME = "namecraft-pwa-v9";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const PRECACHE_URLS = [
   "./icon.svg",
   "./icon-192.png",
   "./icon-512.png",
+  "./icon-maskable-512.png",
 ];
 
 // GitHub Pages lets browsers reuse files for ten minutes. Asking the server whether they changed
