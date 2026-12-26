@@ -6,7 +6,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
 
 ![Name Craft renaming photos, with the old and new names side by side](docs/screenshot.png)
 
-- **In the browser**: https://honneground.github.io/name-craft/ (renames files in your own folders in Chrome and Edge on a computer; other browsers can only try the sample files under *Settings > General*)
+- **In the browser**: https://honneground.github.io/name-craft/ (renames files in your own folders in Chrome and Edge on a computer; other browsers can only try the sample files under *Settings > Advanced*)
 - **Windows, macOS, Linux and Android**: download it from the [latest release](https://github.com/honneground/name-craft/releases/latest), which also tells which file is the right one and what to do about the warnings at the first start.
 
 ## Features

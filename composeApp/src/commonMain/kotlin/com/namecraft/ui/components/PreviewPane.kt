@@ -160,8 +160,20 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
         val singleRow = maxWidth >= 800.dp
         Column(Modifier.fillMaxSize()) {
             if (hasSource) Toolbar(state, controller, isWide, singleRow) { pastingNames = true }
-            WithViewer(state, controller, Modifier.weight(1f).padding(bottom = if (hasActions) 0.dp else ui.edge), { editing = it }) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
+            WithViewer(
+                state, controller, Modifier.weight(1f), onEdit = { editing = it },
+                below = {
+                    BoxWithConstraints {
+                        val hasRoom = maxWidth >= 460.dp
+                        Column {
+                            Progress(state, controller)
+                            Unfinished(state, controller)
+                            if (hasActions) ActionBar(state, controller, hasRoom)
+                        }
+                    }
+                },
+            ) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = if (hasActions) 0.dp else ui.edge)) {
                     // The viewer takes its room from here, so the columns go by what is left.
                     val isListWide = maxWidth >= 460.dp
                     val columns = VisibleColumns(
@@ -181,9 +193,6 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
                     }
                 }
             }
-            Progress(state, controller)
-            Unfinished(state, controller)
-            if (hasActions) ActionBar(state, controller, isWide)
         }
     }
     editing?.let { entry ->
@@ -211,7 +220,8 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
 
 /**
  * The [list], and what is in the item the user clicked. That pushes in from the right and narrows
- * the list, so both can be used together. A phone has no room for two, so there it covers the list.
+ * the list and the buttons [below] it, so everything can be used together. A phone has no room for
+ * two, so there it covers the list, but not the buttons.
  */
 @Composable
 private fun WithViewer(
@@ -219,6 +229,7 @@ private fun WithViewer(
     controller: NameCraftController,
     modifier: Modifier,
     onEdit: (PreviewItem) -> Unit,
+    below: @Composable () -> Unit,
     list: @Composable () -> Unit,
 ) = BoxWithConstraints(modifier.fillMaxWidth()) {
     val found = remember(state.viewedId, state.allItems) { state.viewedId?.let { id -> state.allItems.find { it.id == id } } }
@@ -246,20 +257,26 @@ private fun WithViewer(
     }
     val push = spring<IntSize>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
     Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxHeight()) { list() }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                list()
+                // Inside a column and a row, each of which has an animation of its own.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isOpen && !isBeside,
+                    enter = slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it },
+                    exit = slideOutHorizontally(tween(180)) { it },
+                ) { viewer() }
+            }
+            below()
+        }
         AnimatedVisibility(
             visible = isOpen && isBeside,
             enter = expandHorizontally(push, expandFrom = Alignment.Start) + fadeIn(),
             exit = shrinkHorizontally(push, shrinkTowards = Alignment.Start) + fadeOut(),
         ) {
-            Box(Modifier.padding(start = LocalUi.current.gap)) { viewer() }
+            Box(Modifier.padding(start = LocalUi.current.gap, bottom = LocalUi.current.edge)) { viewer() }
         }
     }
-    AnimatedVisibility(
-        visible = isOpen && !isBeside,
-        enter = slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it },
-        exit = slideOutHorizontally(tween(180)) { it },
-    ) { viewer() }
 }
 
 @Composable

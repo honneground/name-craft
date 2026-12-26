@@ -48,14 +48,14 @@ fun SettingsPanel(
     initialTab: SettingsTab = SettingsTab.RENAMING,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    OptionsSheet(LocalAppStrings.current.settings, SettingsTab.entries.filter { it != SettingsTab.ADVANCED || platform.canChangeFiles || platform.canTransfer }, tab, { tab = it }, { it.title }, onClose, modifier) {
+    OptionsSheet(LocalAppStrings.current.settings, SettingsTab.entries.filter { it != SettingsTab.ADVANCED || platform.canChangeFiles || platform.canTransfer || onOpenSamples != null }, tab, { tab = it }, { it.title }, onClose, modifier) {
         when (tab) {
             SettingsTab.RENAMING -> RenamingPage(settings, onChange)
             SettingsTab.ORDER -> OrderPage(settings, onChange)
-            SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset, onOpenSamples) {
+            SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset) {
                 UpdateSegment(updateStatus, platform.kind == PlatformKind.WEB, onCheckForUpdates, onShowUpdate)
             }
-            SettingsTab.ADVANCED -> AdvancedPage(settings, platform, onChange)
+            SettingsTab.ADVANCED -> AdvancedPage(settings, platform, onChange, onOpenSamples)
         }
     }
 }
@@ -114,7 +114,25 @@ private fun OrderPage(settings: AppSettings, onChange: ((AppSettings) -> AppSett
 }
 
 @Composable
-private fun AdvancedPage(settings: AppSettings, platform: PlatformInfo, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+private fun AdvancedPage(
+    settings: AppSettings,
+    platform: PlatformInfo,
+    onChange: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenSamples: (() -> Unit)?,
+) {
+    if (platform.canChangeFiles || platform.canTransfer) BeyondNames(settings, platform, onChange)
+    if (onOpenSamples != null) {
+        SettingsGroup(SettingsStrings.SAMPLES) {
+            Segment(Modifier) {
+                SettingLabel(SettingsStrings.SAMPLES_TITLE, SettingsStrings.SAMPLES_HINT, Modifier.weight(1f))
+                AppButton(SettingsStrings.SAMPLES_OPEN, onOpenSamples)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BeyondNames(settings: AppSettings, platform: PlatformInfo, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     SettingsGroup(null) {
         if (platform.canChangeFiles) {
             SwitchSetting(SettingsStrings.FILE_CHANGES, SettingsStrings.FILE_CHANGES_HINT, settings.allowFileChanges) { v ->
@@ -136,7 +154,6 @@ private fun GeneralPage(
     platform: PlatformInfo,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     onReset: () -> Unit,
-    onOpenSamples: (() -> Unit)?,
     updates: @Composable () -> Unit,
 ) {
     SettingsGroup(SettingsStrings.STARTUP) {
@@ -167,14 +184,6 @@ private fun GeneralPage(
         updates()
         SwitchSetting(SettingsStrings.UPDATES_AT_START, SettingsStrings.UPDATES_AT_START_HINT, settings.checkForUpdates) { v ->
             onChange { it.copy(checkForUpdates = v) }
-        }
-    }
-    if (onOpenSamples != null) {
-        SettingsGroup(SettingsStrings.SAMPLES) {
-            Segment(Modifier) {
-                SettingLabel(SettingsStrings.SAMPLES_TITLE, SettingsStrings.SAMPLES_HINT, Modifier.weight(1f))
-                AppButton(SettingsStrings.SAMPLES_OPEN, onOpenSamples)
-            }
         }
     }
     RestoreDefaults(SettingsStrings.RESET_TITLE, SettingsStrings.RESET_BODY, onReset)

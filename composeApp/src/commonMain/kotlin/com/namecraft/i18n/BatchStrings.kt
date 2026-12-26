@@ -66,7 +66,7 @@ object BatchStrings {
     const val NO_JOURNAL = "Progress cannot be saved on this device, so nothing was started."
     const val SAMPLES_STAY = "Open a folder to use this. The samples only exist on this page."
     const val NO_FOLDERS = "This browser cannot open folders"
-    const val NO_FOLDERS_HINT = "Use Chrome or Edge on a computer, or install the app. To look around here, open the sample files under Settings > General."
+    const val NO_FOLDERS_HINT = "Use Chrome or Edge on a computer, or install the app. To look around here, open the sample files under Settings > Advanced."
     const val ONLY_COPIES = "Files added one by one can only be copied. Open their folder to move them."
 
     fun confirmTitle(kind: BatchKind, count: Int) = "${verb(kind)} ${items(count)}?"
