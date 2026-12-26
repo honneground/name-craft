@@ -734,7 +734,10 @@ private fun Unfinished(state: NameCraftUiState, controller: NameCraftController)
         )
         Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
             AppButton(BatchStrings.CONTINUE, controller::continueTransfer, kind = ButtonKind.PRIMARY, enabled = !state.isScanning)
-            AppButton(BatchStrings.STOP_HERE, controller::stopTransfer, kind = ButtonKind.PLAIN, enabled = !state.isScanning)
+            AppButton(
+                BatchStrings.STOP_HERE, controller::stopTransfer,
+                kind = ButtonKind.PLAIN, enabled = !state.isScanning, plainColor = colors.onSecondaryContainer,
+            )
         }
     }
 }

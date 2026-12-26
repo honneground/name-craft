@@ -139,6 +139,8 @@ fun AppButton(
     enabled: Boolean = true,
     /** For the one action a screen is about. */
     large: Boolean = false,
+    /** Of a plain button that is on a colored card, where the main color may be hard to read. */
+    plainColor: Color = MaterialTheme.colorScheme.primary,
 ) {
     val ui = LocalUi.current
     val colors = MaterialTheme.colorScheme
@@ -152,7 +154,7 @@ fun AppButton(
         ButtonKind.PRIMARY -> if (enabled) colors.onPrimary else colors.onSurfaceVariant
         ButtonKind.DANGER -> colors.onError
         ButtonKind.SECONDARY -> colors.onSecondaryContainer
-        ButtonKind.PLAIN -> colors.primary
+        ButtonKind.PLAIN -> plainColor
     }
     val height = if (large) ui.control + 8.dp else ui.control
     val interactions = remember { MutableInteractionSource() }
