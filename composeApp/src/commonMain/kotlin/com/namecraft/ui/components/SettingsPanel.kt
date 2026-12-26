@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.namecraft.APP_VERSION
+import com.namecraft.engine.UpdateStatus
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.i18n.SettingsStrings
 import com.namecraft.model.AppSettings
@@ -37,6 +38,9 @@ fun SettingsPanel(
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     onReset: () -> Unit,
     onClose: () -> Unit,
+    updateStatus: UpdateStatus,
+    onCheckForUpdates: () -> Unit,
+    onShowUpdate: () -> Unit,
     modifier: Modifier = Modifier,
     initialTab: SettingsTab = SettingsTab.RENAMING,
 ) {
@@ -45,7 +49,9 @@ fun SettingsPanel(
         when (tab) {
             SettingsTab.RENAMING -> RenamingPage(settings, onChange)
             SettingsTab.ORDER -> OrderPage(settings, onChange)
-            SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset)
+            SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset) {
+                UpdateSegment(updateStatus, platform.kind == PlatformKind.WEB, onCheckForUpdates, onShowUpdate)
+            }
             SettingsTab.ADVANCED -> AdvancedPage(settings, platform, onChange)
         }
     }
@@ -127,6 +133,7 @@ private fun GeneralPage(
     platform: PlatformInfo,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     onReset: () -> Unit,
+    updates: @Composable () -> Unit,
 ) {
     SettingsGroup(SettingsStrings.STARTUP) {
         if (!platform.isDemoSandbox) {
@@ -147,6 +154,10 @@ private fun GeneralPage(
         Segment(Modifier, Arrangement.SpaceBetween) {
             Text(SettingsStrings.VERSION, style = MaterialTheme.typography.bodyMedium)
             Text(APP_VERSION, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        updates()
+        SwitchSetting(SettingsStrings.UPDATES_AT_START, SettingsStrings.UPDATES_AT_START_HINT, settings.checkForUpdates) { v ->
+            onChange { it.copy(checkForUpdates = v) }
         }
     }
     RestoreDefaults(SettingsStrings.RESET_TITLE, SettingsStrings.RESET_BODY, onReset)

@@ -37,7 +37,7 @@ import com.namecraft.ui.theme.LocalUi
 
 /** Dialogs open in a layer of their own, which would drop the interface size chosen in the settings. */
 @Composable
-private fun AppDialog(
+internal fun AppDialog(
     onDismissRequest: () -> Unit,
     title: String,
     text: @Composable () -> Unit,

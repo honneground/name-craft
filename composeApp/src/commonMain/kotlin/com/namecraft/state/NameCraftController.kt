@@ -1,5 +1,6 @@
 package com.namecraft.state
 
+import com.namecraft.APP_VERSION
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.DetailsReader
 import com.namecraft.engine.JournalRecovery
@@ -60,6 +61,7 @@ import com.namecraft.model.withCollapsed
 import com.namecraft.model.withEnabled
 import com.namecraft.model.withId
 import com.namecraft.platform.AppendLog
+import com.namecraft.platform.HttpReply
 import com.namecraft.platform.PickedSource
 import com.namecraft.platform.PlatformFileSystem
 import com.namecraft.platform.PlatformInfo
@@ -247,7 +249,10 @@ class NameCraftController(
     private val scope: CoroutineScope,
     val fileSystem: PlatformFileSystem,
     private val storage: PlatformStorage,
+    httpGet: suspend (url: String) -> HttpReply = { com.namecraft.platform.httpGet(it) },
 ) {
+    val updates = UpdateChecker(scope, storage, APP_VERSION, isWeb = fileSystem.info.kind == PlatformKind.WEB, httpGet)
+
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true

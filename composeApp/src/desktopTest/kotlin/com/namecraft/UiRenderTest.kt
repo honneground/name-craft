@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.Density
 import com.namecraft.model.FileItem
 import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
+import com.namecraft.platform.HttpReply
 import com.namecraft.platform.PickedSource
 import com.namecraft.state.NameCraftController
 import com.namecraft.ui.components.AppearanceTab
@@ -39,8 +40,9 @@ abstract class UiRenderTest {
         root.deleteRecursively()
     }
 
-    protected fun controller(name: String) =
-        NameCraftController(scope, DesktopFileSystem(), DesktopStorage(File(root, name)))
+    /** Never connects to anything; [reply] is what the check for updates gets to hear. */
+    protected fun controller(name: String, reply: HttpReply = HttpReply(404, "")) =
+        NameCraftController(scope, DesktopFileSystem(), DesktopStorage(File(root, name))) { reply }
 
     protected suspend fun NameCraftController.settle() =
         withTimeout(10_000) { state.first { !it.isPreviewStale && !it.isScanning && !it.isExecuting } }

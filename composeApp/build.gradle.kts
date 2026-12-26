@@ -37,6 +37,23 @@ val writeAppInfo = tasks.register<WriteAppInfo>("writeAppInfo") {
     directory = layout.buildDirectory.dir("generated/appInfo")
 }
 
+/** Tells the pages that are still open in a browser which version is on the server now. */
+abstract class WriteWebVersion : DefaultTask() {
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:OutputDirectory
+    abstract val directory: DirectoryProperty
+
+    @TaskAction
+    fun write() = directory.file("version.json").get().asFile.writeText("{\"version\":\"${version.get()}\"}\n")
+}
+
+val writeWebVersion = tasks.register<WriteWebVersion>("writeWebVersion") {
+    version = appVersion
+    directory = layout.buildDirectory.dir("generated/webVersion")
+}
+
 kotlin {
     if (androidEnabled) {
         @Suppress("UnstableApiUsage")
@@ -75,6 +92,7 @@ kotlin {
 
     sourceSets {
         commonMain { kotlin.srcDir(writeAppInfo) }
+        wasmJsMain { resources.srcDir(writeWebVersion) }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
@@ -131,6 +149,8 @@ compose.desktop {
         mainClass = "com.namecraft.MainKt"
         // WindowsTitleBar calls the system library for window decorations.
         jvmArgs("--enable-native-access=ALL-UNNAMED")
+        // The check for updates has to get through where only a proxy leads to the internet.
+        jvmArgs("-Djava.net.useSystemProxies=true")
 
         nativeDistributions {
             targetFormats(

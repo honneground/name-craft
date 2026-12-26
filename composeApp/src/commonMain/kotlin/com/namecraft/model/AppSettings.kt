@@ -85,6 +85,8 @@ data class AppSettings(
     val restoreRules: Boolean = false,
     val alwaysOnTop: Boolean = false,
     val rememberWindow: Boolean = true,
+    /** Off, since the app connects to nothing unless asked to. */
+    val checkForUpdates: Boolean = false,
     val windowWidth: Int = 1180,
     val windowHeight: Int = 780,
     val windowMaximized: Boolean = false,

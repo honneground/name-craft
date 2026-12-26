@@ -39,6 +39,8 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Only the server knows its version. A copy from the cache would say that all is up to date.
+  if (url.pathname.endsWith("/version.json")) return;
 
   // Network-first for navigation so new deployments are picked up promptly,
   // falling back to cached index.html when offline.

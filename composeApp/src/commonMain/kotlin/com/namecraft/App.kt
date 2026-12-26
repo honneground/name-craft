@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.namecraft.engine.UpdateStatus
 import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.EnglishStrings
 import com.namecraft.i18n.LocalAppStrings
@@ -80,6 +81,7 @@ import com.namecraft.ui.components.SettingsTab
 import com.namecraft.ui.components.SideSheet
 import com.namecraft.ui.components.SimpleRulesPanel
 import com.namecraft.ui.components.SystemColors
+import com.namecraft.ui.components.UpdateDialog
 import com.namecraft.ui.theme.LocalUi
 import com.namecraft.ui.theme.NameCraftTheme
 
@@ -105,6 +107,7 @@ fun App(
     initialSettingsTab: SettingsTab = SettingsTab.RENAMING,
 ) {
     val state by controller.state.collectAsState()
+    val updates by controller.updates.state.collectAsState()
     val strings = EnglishStrings
     val snackbar = remember { SnackbarHostState() }
     var compactTab by remember { mutableStateOf(0) }
@@ -129,6 +132,20 @@ fun App(
         )
         controller.dismissBanner()
         if (result == SnackbarResult.ActionPerformed) controller.undoLastBatch()
+    }
+
+    // Here and not in the controller, which on Android also works without a window.
+    LaunchedEffect(Unit) { if (state.settings.checkForUpdates) controller.updates.checkAtStart() }
+    LaunchedEffect(updates.isAnnounced) {
+        val update = updates.status as? UpdateStatus.Available
+        if (!updates.isAnnounced || update == null) return@LaunchedEffect
+        val result = snackbar.showSnackbar(
+            message = SettingsStrings.updateAvailable(update.version),
+            actionLabel = SettingsStrings.UPDATES_SHOW,
+            withDismissAction = true,
+            duration = SnackbarDuration.Long,
+        )
+        if (result == SnackbarResult.ActionPerformed) controller.updates.show() else controller.updates.dismissAnnouncement()
     }
 
     CompositionLocalProvider(LocalAppStrings provides strings) {
@@ -170,6 +187,9 @@ fun App(
                             onChange = controller::updateSettings,
                             onReset = controller::resetSettings,
                             onClose = { controller.openPanel(null) },
+                            updateStatus = updates.status,
+                            onCheckForUpdates = controller.updates::check,
+                            onShowUpdate = controller.updates::show,
                             initialTab = initialSettingsTab,
                         )
                         SidePanel.ACTIVITY -> ActivityPanel(
@@ -188,6 +208,10 @@ fun App(
             }
 
             if (isDropTargetActive) DropOverlay()
+
+            (updates.status as? UpdateStatus.Available)?.takeIf { updates.isShown }?.let {
+                UpdateDialog(it, canReload = !state.isExecuting, onDismiss = controller.updates::dismiss)
+            }
 
             if (state.isConfirmingRename) {
                 ConfirmDialog(

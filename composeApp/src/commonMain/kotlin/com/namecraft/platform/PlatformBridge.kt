@@ -124,6 +124,14 @@ interface PlatformStorage {
     fun copyToClipboard(text: String)
 }
 
+class HttpReply(val status: Int, val body: String)
+
+/** Asks [url] once, for ten seconds at most. Throws when there is no answer. */
+expect suspend fun httpGet(url: String): HttpReply
+
+/** Loads the page again in a browser. Nothing happens elsewhere. */
+expect fun reloadApp()
+
 expect fun createPlatformFileSystem(): PlatformFileSystem
 expect fun createPlatformStorage(): PlatformStorage
 expect fun currentTimeMillis(): Long

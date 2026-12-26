@@ -7,12 +7,16 @@ import com.namecraft.engine.TransferJournal
 import com.namecraft.engine.TransferKind
 import com.namecraft.engine.TransferState
 import com.namecraft.engine.TransferStep
+import com.namecraft.engine.UpdateStatus
 import com.namecraft.model.EditorMode
 import com.namecraft.model.InsertRule
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.TimeSource
 import com.namecraft.platform.DesktopStorage
+import com.namecraft.platform.HttpReply
 import com.namecraft.state.RuleKind
+import com.namecraft.state.SidePanel
+import com.namecraft.ui.components.SettingsTab
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,6 +25,8 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** The screens of everything beyond plain rules. */
 class UiFeaturesTest : UiRenderTest() {
@@ -112,5 +118,35 @@ class UiFeaturesTest : UiRenderTest() {
         render("unfinished-narrow", c, width = 400, height = 780)
         c.setThemeMode(ThemeMode.DARK)
         render("unfinished-dark", c)
+    }
+
+    @Test
+    fun aNewVersionIsShown() = runBlocking {
+        val notes = File("../RELEASE_NOTES.md").readText()
+        val body = JsonObject(mapOf("tag_name" to JsonPrimitive("v99.0.0"), "body" to JsonPrimitive(notes))).toString()
+        val c = controller("update", HttpReply(200, body))
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.updateSettings { it.copy(checkForUpdates = true) }
+        c.loadSample()
+        c.settle()
+        // Switched on, so the start alone has to find it.
+        render("update-announced", c)
+        assertTrue(c.updates.state.value.isAnnounced)
+        c.openPanel(SidePanel.SETTINGS)
+        render("update-settings", c, height = 1000, settingsTab = SettingsTab.GENERAL)
+        c.openPanel(null)
+        c.updates.show()
+        render("update-dialog", c)
+        render("update-dialog-narrow", c, 400, 780)
+        c.setThemeMode(ThemeMode.DARK)
+        render("update-dialog-dark", c)
+
+        val none = controller("no-update")
+        none.setThemeMode(ThemeMode.LIGHT)
+        none.openPanel(SidePanel.SETTINGS)
+        render("update-not-checked", none, height = 1000, settingsTab = SettingsTab.GENERAL)
+        none.updates.check()
+        withTimeout(5_000) { none.updates.state.first { it.status == UpdateStatus.NothingPublished } }
+        render("update-unpublished", none, 400, 1000, settingsTab = SettingsTab.GENERAL)
     }
 }

@@ -3,7 +3,7 @@
 
     <!--
         Android 11+ (API 30+) uses Storage Access Framework (ACTION_OPEN_DOCUMENT_TREE)
-        with zero broad storage permissions and zero network permissions.
+        with zero broad storage permissions.
         Legacy storage permissions apply strictly to Android 10 (API 29) and below.
     -->
     <uses-permission
@@ -12,6 +12,9 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
+
+    <!-- Only for the check for updates, which runs when the user asks for it or has switched it on. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Copying and moving goes on in the background, and after a restart of the device. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

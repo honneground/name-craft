@@ -2,6 +2,7 @@ An early version of Name Craft, which renames many files at once. New names appe
 
 ## New since 0.1.0
 
+- **Check for updates** under *Settings > General*, only when you ask or, if you switch it on, once a day.
 - **Copy or move** files to another folder under their new names, on every platform. Switch it on under *Settings > Advanced*.
 - **Interruptions do no harm.** Every copy is compared with its original, and a moved original is deleted last. After a crash, a restart or a closed app the transfer goes on by itself.
 - **Android works in the background**, with the progress in a notification.
