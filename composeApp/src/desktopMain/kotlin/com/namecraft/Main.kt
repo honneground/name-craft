@@ -107,18 +107,15 @@ fun main() = application {
         alwaysOnTop = uiState.settings.alwaysOnTop,
         // Comes after dialogs, menus and fields, which have their own use for Escape.
         onKeyEvent = { event ->
-            val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape && uiState.viewedId != null
-            if (closes) controller.view(null)
+            val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
+                (uiState.viewedId != null || uiState.sidePanel != null)
+            if (closes) controller.closeSide()
             closes
         },
         onPreviewKeyEvent = { event ->
             val ctrl = event.isCtrlPressed || event.isMetaPressed
             when {
                 event.type != KeyEventType.KeyDown -> false
-                event.key == Key.Escape && uiState.sidePanel != null && !uiState.isConfirmingRename -> {
-                    controller.openPanel(null)
-                    true
-                }
                 !ctrl -> false
                 event.key == Key.Equals || event.key == Key.NumPadAdd -> {
                     controller.zoom(1)

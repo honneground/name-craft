@@ -12,6 +12,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
 ## Features
 
 - **Simple & Advanced Modes**
+  - One switch above the rules changes between the two.
   - **Simple Mode** (default): a whole new name, Find & Replace, Prefix / Suffix, Numbering, and Case / Clean on a single clean view.
   - **Advanced Mode**: Reorderable, toggleable, collapsible rule pipeline supporting:
     - Replace (case sensitivity, first-only or all)

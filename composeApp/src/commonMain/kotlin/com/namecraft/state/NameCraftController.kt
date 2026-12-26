@@ -390,10 +390,13 @@ class NameCraftController(
 
     fun resetAppearance() = updateSettings { it.withLookOf(defaultSettings) }
 
-    fun openPanel(panel: SidePanel?) = _state.update { it.copy(sidePanel = panel) }
+    /** The side shows one thing at a time, so a panel takes the place of a file and the other way round. */
+    fun openPanel(panel: SidePanel?) = _state.update { it.copy(sidePanel = panel, viewedId = it.viewedId.takeIf { panel == null }) }
 
     /** Shows what is in the item [id], or nothing any more. */
-    fun view(id: String?) = _state.update { it.copy(viewedId = id) }
+    fun view(id: String?) = _state.update { it.copy(viewedId = id, sidePanel = it.sidePanel.takeIf { id == null }) }
+
+    fun closeSide() = _state.update { it.copy(sidePanel = null, viewedId = null) }
 
     /** Goes on to the item [step] rows further down the list. */
     fun viewNext(step: Int) = _state.update { state ->
@@ -405,7 +408,7 @@ class NameCraftController(
     }
 
     /** For buttons and shortcuts that open a panel and close it again. */
-    fun togglePanel(panel: SidePanel) = _state.update { it.copy(sidePanel = panel.takeIf { _ -> it.sidePanel != panel }) }
+    fun togglePanel(panel: SidePanel) = openPanel(panel.takeIf { state.value.sidePanel != it })
 
     /** Moves the interface size by [steps]; 0 returns to 100 %. */
     fun zoom(steps: Int) = updateSettings { current ->

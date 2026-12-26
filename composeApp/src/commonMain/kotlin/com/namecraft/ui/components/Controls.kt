@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -59,7 +58,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -78,10 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.namecraft.i18n.LocalAppStrings
-import com.namecraft.model.EditorMode
 import com.namecraft.ui.theme.LocalUi
-import com.namecraft.ui.theme.selection
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -266,61 +261,21 @@ fun AppSwitch(
     }
 }
 
-/** Only the rules pane uses a sliding indicator. Other single-choice groups use [Segmented]. */
+/** A switch with its name before it, for a title line. */
 @Composable
-internal fun EditorModeSwitch(selected: EditorMode, onSelect: (EditorMode) -> Unit) {
+internal fun LabeledSwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val ui = LocalUi.current
-    val colors = MaterialTheme.colorScheme
-    val s = LocalAppStrings.current
-    val inset = 3.dp
-    val shape = ui.shapes.button(ui.control)
-    val thumbShape = ui.shapes.button(ui.control - inset * 2)
-    val alignment by animateFloatAsState(
-        if (selected == EditorMode.SIMPLE) -1f else 1f,
-        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-    )
-    Box(
-        Modifier
+    Row(
+        modifier = modifier
             .height(ui.control)
-            .width(IntrinsicSize.Max)
-            .clip(shape)
-            .background(wellColor())
-            .border(1.dp, colors.outline.copy(alpha = 0.55f), shape)
-            .padding(inset),
+            .clip(ui.shapes.button(ui.control))
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = ui.inset),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            Modifier
-                .align(BiasAlignment(alignment.coerceIn(-1f, 1f), 0f))
-                .fillMaxWidth(0.5f)
-                .fillMaxHeight()
-                .background(colors.selection, thumbShape),
-        )
-        Row(Modifier.selectableGroup()) {
-            for (mode in EditorMode.entries) {
-                val isSelected = mode == selected
-                val color by animateColorAsState(if (isSelected) colors.onPrimaryContainer else colors.onSurfaceVariant)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(thumbShape)
-                        .selectable(isSelected, role = Role.RadioButton) { onSelect(mode) }
-                        .padding(horizontal = 13.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = when (mode) {
-                            EditorMode.SIMPLE -> s.modeSimple
-                            EditorMode.ADVANCED -> s.modeAdvanced
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = color,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        AppSwitch(checked, null, label)
     }
 }
 
@@ -362,7 +317,7 @@ fun <T> Segmented(
                     )
                     .background(background)
                     .selectable(isSelected, role = Role.RadioButton) { onSelect(option) }
-                    .padding(horizontal = if (fill) 4.dp else 14.dp),
+                    .padding(horizontal = if (fill) 2.dp else 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

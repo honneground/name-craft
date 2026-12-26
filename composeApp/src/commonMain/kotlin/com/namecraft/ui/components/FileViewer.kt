@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -48,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.SizeFormatter
 import com.namecraft.i18n.BatchStrings
-import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.i18n.ViewerStrings
 import com.namecraft.model.AppSettings
 import com.namecraft.model.FileItem
@@ -76,21 +74,10 @@ internal fun FileViewer(
     // A file that just got its new name still looks the same.
     val current = looked?.takeIf { (seen, _) -> seen.id == item.id || seen.isSameFileAs(item) }?.second
 
-    Column(modifier.clip(ui.shapes.panel).background(colors.surfaceBright)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = ui.inset, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = item.name,
-                modifier = Modifier.weight(1f).padding(end = 6.dp),
-                style = MaterialTheme.typography.titleSmall.copy(fontFamily = ui.nameFont),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Column(modifier) {
+        SideHeader(item.name, onClose, MaterialTheme.typography.titleSmall.copy(fontFamily = ui.nameFont)) {
             IconAction(Icons.Rounded.KeyboardArrowUp, ViewerStrings.PREVIOUS, { onStep(-1) })
             IconAction(Icons.Rounded.KeyboardArrowDown, ViewerStrings.NEXT, { onStep(1) })
-            IconAction(Icons.Rounded.Close, LocalAppStrings.current.close, onClose)
         }
         Box(
             modifier = Modifier

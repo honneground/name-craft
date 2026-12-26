@@ -78,17 +78,22 @@ class UiSmokeTest : UiRenderTest() {
             for (tab in AppearanceTab.entries) render("appearance-${tab.name.lowercase()}-${theme.name.lowercase()}", c, appearanceTab = tab)
         }
         render("appearance-narrow", c, 400, 860)
+        // Just enough room for both, and too little, where it covers the list.
+        c.openPanel(SidePanel.SETTINGS)
+        render("settings-smallest", c, 960, 700)
+        render("settings-covering", c, 900, 700)
+        c.openPanel(SidePanel.APPEARANCE)
         // Opens the fine-tuning options and the custom color, then picks another palette.
         c.setThemeMode(ThemeMode.LIGHT)
-        render("appearance-custom", c, height = 1000, clicks = listOf(Offset(962f, 672f), Offset(1097f, 577f)))
+        render("appearance-custom", c, height = 1000, clicks = listOf(Offset(1000f, 722f), Offset(1108f, 629f)))
         val before = c.state.value.settings.accent
-        render("appearance-lagoon", c, clicks = listOf(Offset(962f, 353f)))
+        render("appearance-lagoon", c, clicks = listOf(Offset(1003f, 408f)))
         assertTrue(c.state.value.settings.accent != before, "picking a palette does nothing")
-        assertTrue(c.state.value.sidePanel == SidePanel.APPEARANCE, "a click inside the sheet closed it")
+        assertTrue(c.state.value.sidePanel == SidePanel.APPEARANCE, "a click inside the panel closed it")
         // Text that forgets its color turns black, which nobody can read on a dark background.
         val dark = ImageIO.read(File(output, "appearance-theme-dark.png"))
-        val title = (1170..1280).flatMap { x -> (44..76).map { y -> dark.getRGB(x, y) and 0xFF } }
-        assertTrue(title.max() > 180, "the title of the sheet is not visible in the dark theme")
+        val title = (1284..1380).flatMap { x -> (165..195).map { y -> dark.getRGB(x, y) and 0xFF } }
+        assertTrue(title.max() > 180, "the title of the panel is not visible in the dark theme")
 
         c.openPanel(null)
         c.updateSettings {
@@ -111,23 +116,27 @@ class UiSmokeTest : UiRenderTest() {
     }
 
     @Test
-    fun panelsOpenFromTheTopBarAndCloseBesideThem() = runBlocking {
+    fun everythingOpensInTheSamePlaceOnTheRight() = runBlocking {
         val c = controller("panels")
         c.loadSample()
         c.settle()
         val history = Offset(1062f, 26f)
         val palette = Offset(1106f, 26f)
         val gear = Offset(1150f, 26f)
-        val besideTheSheet = Offset(300f, 740f)
+        val firstRow = Offset(600f, 148f)
+        val close = Offset(1148f, 120f)
         render("activity-empty", c, clicks = listOf(history))
         assertTrue(c.state.value.sidePanel == SidePanel.ACTIVITY, "the activity button does nothing")
-        render("panel-closed", c, clicks = listOf(besideTheSheet))
-        assertTrue(c.state.value.sidePanel == null, "a click beside the sheet does not close it")
+        // The page beside it stays in use: a file takes the same place.
+        render("panel-to-file", c, clicks = listOf(firstRow))
+        assertTrue(c.state.value.sidePanel == null && c.state.value.viewedId != null, "a file does not take the place of the log")
         render("panel-appearance", c, clicks = listOf(palette))
         assertTrue(c.state.value.sidePanel == SidePanel.APPEARANCE, "the appearance button does nothing")
-        c.openPanel(null)
+        assertTrue(c.state.value.viewedId == null, "the file is still open behind the panel")
         render("panel-settings", c, clicks = listOf(gear))
         assertTrue(c.state.value.sidePanel == SidePanel.SETTINGS, "the settings button does nothing")
+        render("panel-closed", c, clicks = listOf(close))
+        assertTrue(c.state.value.sidePanel == null, "the panel does not close")
     }
 
     @Test

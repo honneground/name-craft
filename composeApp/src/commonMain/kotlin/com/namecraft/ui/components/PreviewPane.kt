@@ -3,16 +3,8 @@ package com.namecraft.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,7 +64,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,7 +100,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.SizeFormatter
@@ -129,6 +119,7 @@ import com.namecraft.model.StateChange
 import com.namecraft.platform.PlatformKind
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
+import com.namecraft.state.SidePanel
 import com.namecraft.state.UnfinishedTransfer
 import com.namecraft.state.batchKind
 import com.namecraft.ui.theme.DiffColors
@@ -154,7 +145,13 @@ private val DoubleClick = 350.milliseconds
 internal val RowGap = 2.dp
 
 @Composable
-fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifier: Modifier = Modifier) {
+fun PreviewPane(
+    state: NameCraftUiState,
+    controller: NameCraftController,
+    modifier: Modifier = Modifier,
+    /** Draws what else opens beside the list. Null where that has a page of its own. */
+    panel: (@Composable (SidePanel) -> Unit)? = null,
+) {
     val ui = LocalUi.current
     val hasSource = state.rootRef != null
     var editing by remember { mutableStateOf<PreviewItem?>(null) }
@@ -164,8 +161,13 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
         val singleRow = maxWidth >= 800.dp
         Column(Modifier.fillMaxSize()) {
             if (hasSource) Toolbar(state, controller, isWide, singleRow) { pastingNames = true }
-            WithViewer(
-                state, controller, Modifier.weight(1f), onEdit = { editing = it },
+            val file = viewedFile(state)
+            WithSide(
+                side = state.sidePanel.takeIf { panel != null } ?: FileSide.takeIf { file.isOpen },
+                modifier = Modifier.weight(1f),
+                content = { side ->
+                    if (side is SidePanel) panel?.invoke(side) else file.item?.let { Viewer(it, state, controller) { entry -> editing = entry } }
+                },
                 below = {
                     BoxWithConstraints {
                         val hasRoom = maxWidth >= 460.dp
@@ -178,7 +180,7 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
                 },
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = if (hasSource) 0.dp else ui.edge)) {
-                    // The viewer takes its room from here, so the columns go by what is left.
+                    // The side takes its room from here, so the columns go by what is left.
                     val isListWide = maxWidth >= 460.dp
                     val columns = VisibleColumns(
                         size = state.settings.showSize && maxWidth >= 640.dp,
@@ -227,69 +229,32 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
     }
 }
 
-/** How much the viewer takes of a pane this wide; null where it covers the list instead. */
-fun viewerWidth(pane: Dp): Dp? = if (pane >= 500.dp) (pane * 0.4f).coerceIn(240.dp, 400.dp) else null
+/** Stands for the file the user clicked, among what can be on the side. */
+private object FileSide
 
-/**
- * The [list], and what is in the item the user clicked. That pushes in from the right and narrows
- * the list and the buttons [below] it, so everything can be used together. A phone has no room for
- * two, so there it covers the list, but not the buttons.
- */
+private class ViewedFile(val item: FileItem?, val isOpen: Boolean)
+
+/** What was open last stays there while it slides out, and while a batch gives it a new name. */
 @Composable
-private fun WithViewer(
-    state: NameCraftUiState,
-    controller: NameCraftController,
-    modifier: Modifier,
-    onEdit: (PreviewItem) -> Unit,
-    below: @Composable () -> Unit,
-    list: @Composable () -> Unit,
-) = BoxWithConstraints(modifier.fillMaxWidth()) {
+private fun viewedFile(state: NameCraftUiState): ViewedFile {
     val found = remember(state.viewedId, state.allItems) { state.viewedId?.let { id -> state.allItems.find { it.id == id } } }
-    // What was open last stays drawn while it slides out, and while a batch gives it a new name.
-    var last by remember { mutableStateOf(found) }
-    SideEffect { if (found != null) last = found }
-    val isOpen = found != null || (last != null && state.viewedId != null && (state.isExecuting || state.isScanning))
-    val beside = viewerWidth(maxWidth)
-    val isBeside = beside != null
-    val width = beside ?: maxWidth
+    val item = rememberLast(found)
+    return ViewedFile(item, found != null || (item != null && state.viewedId != null && (state.isExecuting || state.isScanning)))
+}
 
-    val viewer: @Composable () -> Unit = {
-        (found ?: last)?.let { item ->
-            val entry = remember(item.id, state.previewItems) { state.previewItems.find { it.item.id == item.id } }
-            FileViewer(
-                item = item,
-                newName = entry?.takeIf { it.isChanged }?.newName,
-                settings = state.settings,
-                look = { controller.fileSystem.look(it) },
-                onStep = controller::viewNext,
-                onEdit = { entry?.let(onEdit) },
-                onClose = { controller.view(null) },
-                modifier = Modifier.width(width).fillMaxHeight(),
-            )
-        }
-    }
-    val push = spring<IntSize>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                list()
-                // Inside a column and a row, each of which has an animation of its own.
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isOpen && !isBeside,
-                    enter = slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it },
-                    exit = slideOutHorizontally(tween(180)) { it },
-                ) { viewer() }
-            }
-            below()
-        }
-        AnimatedVisibility(
-            visible = isOpen && isBeside,
-            enter = expandHorizontally(push, expandFrom = Alignment.Start) + fadeIn(),
-            exit = shrinkHorizontally(push, shrinkTowards = Alignment.Start) + fadeOut(),
-        ) {
-            Box(Modifier.padding(start = LocalUi.current.gap, bottom = LocalUi.current.edge)) { viewer() }
-        }
-    }
+@Composable
+private fun Viewer(item: FileItem, state: NameCraftUiState, controller: NameCraftController, onEdit: (PreviewItem) -> Unit) {
+    val entry = remember(item.id, state.previewItems) { state.previewItems.find { it.item.id == item.id } }
+    FileViewer(
+        item = item,
+        newName = entry?.takeIf { it.isChanged }?.newName,
+        settings = state.settings,
+        look = { controller.fileSystem.look(it) },
+        onStep = controller::viewNext,
+        onEdit = { entry?.let(onEdit) },
+        onClose = controller::closeSide,
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable

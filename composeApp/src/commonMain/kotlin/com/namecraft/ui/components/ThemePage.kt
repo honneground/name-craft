@@ -257,8 +257,8 @@ internal fun Card(
     val background by animateColorAsState(
         when {
             selected -> colors.primaryContainer
-            hovered -> lerp(colors.surfaceBright, colors.primaryContainer, 0.5f)
-            else -> colors.surfaceBright
+            hovered -> lerp(colors.surfaceContainer, colors.primaryContainer, 0.5f)
+            else -> colors.surfaceContainer
         },
     )
     Column(

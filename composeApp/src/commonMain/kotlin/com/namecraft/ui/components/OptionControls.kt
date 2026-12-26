@@ -33,9 +33,9 @@ import com.namecraft.i18n.SettingsStrings
 import com.namecraft.ui.theme.LocalUi
 import com.namecraft.ui.theme.Motion
 
-/** A sheet with a few pages of options. Every change applies at once, so there is nothing to confirm or to lose. */
+/** A few pages of options. Every change applies at once, so there is nothing to confirm or to lose. */
 @Composable
-internal fun <T> OptionsSheet(
+internal fun <T> OptionPages(
     title: String,
     pages: List<T>,
     page: T,
@@ -47,13 +47,13 @@ internal fun <T> OptionsSheet(
 ) {
     val ui = LocalUi.current
     Column(modifier) {
-        SheetHeader(title, onClose)
+        SideHeader(title, onClose)
         Segmented(
             options = pages,
             selected = page,
             onSelect = onPage,
             labelOf = titleOf,
-            modifier = Modifier.fillMaxWidth().padding(start = ui.edge, end = ui.edge, top = ui.gap),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ui.edge),
         )
         AnimatedContent(
             targetState = page,
@@ -99,7 +99,7 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
     val ui = LocalUi.current
     Column(verticalArrangement = Arrangement.spacedBy(ui.gap)) {
         if (title != null) GroupTitle(title)
-        CompositionLocalProvider(LocalInContainer provides true) {
+        CompositionLocalProvider(LocalInContainer provides false) {
             Column(
                 modifier = Modifier.clip(ui.shapes.card).animateContentSize(Motion.calm()),
                 verticalArrangement = Arrangement.spacedBy(SegmentGap),
@@ -128,7 +128,7 @@ internal fun Segment(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ui.shapes.inner)
-            .background(MaterialTheme.colorScheme.surfaceBright)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .then(modifier)
             .padding(horizontal = ui.inset, vertical = ui.rowPadding + 4.dp),
         verticalAlignment = Alignment.CenterVertically,

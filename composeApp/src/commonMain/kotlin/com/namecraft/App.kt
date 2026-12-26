@@ -80,22 +80,21 @@ import com.namecraft.ui.components.AppearancePanel
 import com.namecraft.ui.components.AppearanceTab
 import com.namecraft.ui.components.BrandMark
 import com.namecraft.ui.components.ConfirmDialog
-import com.namecraft.ui.components.EditorModeSwitch
 import com.namecraft.ui.components.ExtraSteps
 import com.namecraft.ui.components.IconAction
+import com.namecraft.ui.components.LabeledSwitch
 import com.namecraft.ui.components.MenuItem
 import com.namecraft.ui.components.MoreMenu
 import com.namecraft.ui.components.PreviewPane
 import com.namecraft.ui.components.SettingsPanel
 import com.namecraft.ui.components.SettingsTab
-import com.namecraft.ui.components.SheetWidth
-import com.namecraft.ui.components.SideSheet
+import com.namecraft.ui.components.SidePage
 import com.namecraft.ui.components.SimpleRulesPanel
 import com.namecraft.ui.components.SystemColors
 import com.namecraft.ui.components.ToastHost
 import com.namecraft.ui.components.ToastVisuals
 import com.namecraft.ui.components.UpdateDialog
-import com.namecraft.ui.components.viewerWidth
+import com.namecraft.ui.components.sideWidth
 import com.namecraft.ui.theme.LocalUi
 import com.namecraft.ui.theme.Motion
 import com.namecraft.ui.theme.NameCraftTheme
@@ -162,6 +161,42 @@ fun App(
     CompositionLocalProvider(LocalAppStrings provides strings) {
         NameCraftTheme(state.settings, dynamicLightColorScheme, dynamicDarkColorScheme) {
             val colors = MaterialTheme.colorScheme
+            val panel: @Composable (SidePanel) -> Unit = { panel ->
+                when (panel) {
+                    SidePanel.APPEARANCE -> AppearancePanel(
+                        settings = state.settings,
+                        platform = state.platformInfo,
+                        systemColors = systemColors,
+                        onChange = controller::updateSettings,
+                        onReset = controller::resetAppearance,
+                        onClose = controller::closeSide,
+                        initialTab = initialAppearanceTab,
+                    )
+                    SidePanel.SETTINGS -> SettingsPanel(
+                        settings = state.settings,
+                        platform = state.platformInfo,
+                        onChange = controller::updateSettings,
+                        onReset = controller::resetSettings,
+                        onClose = controller::closeSide,
+                        updateStatus = updates.status,
+                        onCheckForUpdates = controller.updates::check,
+                        onShowUpdate = controller.updates::show,
+                        onOpenSamples = if (!state.platformInfo.isDemoSandbox) null else {
+                            {
+                                controller.openSamples()
+                                controller.closeSide()
+                            }
+                        },
+                        initialTab = initialSettingsTab,
+                    )
+                    SidePanel.ACTIVITY -> ActivityPanel(
+                        entries = state.activityLog,
+                        onCopy = { controller.copyText(controller.formatActivityLogText()) },
+                        onClear = controller::clearActivityLog,
+                        onClose = controller::closeSide,
+                    )
+                }
+            }
             BoxWithConstraints(
                 Modifier.fillMaxSize().background(colors.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing)
                     // Old versions of Android pass a lost focus on to the first thing that takes it. That
@@ -174,7 +209,7 @@ fun App(
                     if (isWide) {
                         Row(Modifier.weight(1f)) {
                             RulesPane(state, controller, Modifier.width(RulesWidth).fillMaxHeight())
-                            PreviewPane(state, controller, Modifier.weight(1f).fillMaxHeight().padding(end = LocalUi.current.edge))
+                            PreviewPane(state, controller, Modifier.weight(1f).fillMaxHeight().padding(end = LocalUi.current.edge), panel)
                         }
                     } else {
                         AnimatedContent(compactTab, Modifier.weight(1f).clipToBounds(), { Motion.sideways(targetState > initialState) }) { tab ->
@@ -184,50 +219,14 @@ fun App(
                         CompactTabs(state, compactTab) { compactTab = it }
                     }
                 }
-                SideSheet(state.sidePanel, floating = isWide, onClose = { controller.openPanel(null) }) { panel ->
-                    when (panel) {
-                        SidePanel.APPEARANCE -> AppearancePanel(
-                            settings = state.settings,
-                            platform = state.platformInfo,
-                            systemColors = systemColors,
-                            onChange = controller::updateSettings,
-                            onReset = controller::resetAppearance,
-                            onClose = { controller.openPanel(null) },
-                            initialTab = initialAppearanceTab,
-                        )
-                        SidePanel.SETTINGS -> SettingsPanel(
-                            settings = state.settings,
-                            platform = state.platformInfo,
-                            onChange = controller::updateSettings,
-                            onReset = controller::resetSettings,
-                            onClose = { controller.openPanel(null) },
-                            updateStatus = updates.status,
-                            onCheckForUpdates = controller.updates::check,
-                            onShowUpdate = controller.updates::show,
-                            onOpenSamples = if (!state.platformInfo.isDemoSandbox) null else {
-                                {
-                                    controller.openSamples()
-                                    controller.openPanel(null)
-                                }
-                            },
-                            initialTab = initialSettingsTab,
-                        )
-                        SidePanel.ACTIVITY -> ActivityPanel(
-                            entries = state.activityLog,
-                            onCopy = { controller.copyText(controller.formatActivityLogText()) },
-                            onClear = controller::clearActivityLog,
-                            onClose = { controller.openPanel(null) },
-                        )
-                    }
-                }
+                if (!isWide) SidePage(state.sidePanel, panel)
                 // Over the list, and clear of what is open beside it and of the buttons below, which often come next.
-                val hasSheet = isWide && state.sidePanel != null
-                val viewer = viewerWidth(maxWidth - RulesWidth - LocalUi.current.edge).takeIf { isWide && state.viewedId != null }
-                val left by animateDpAsState(if (isWide && !hasSheet) RulesWidth else 0.dp, Motion.calm())
-                val right by animateDpAsState(if (hasSheet) SheetWidth + 8.dp else viewer ?: 0.dp, Motion.calm())
+                val isOpen = state.sidePanel != null || state.viewedId != null
+                val side = sideWidth(maxWidth - RulesWidth - LocalUi.current.edge).takeIf { isWide && isOpen }
+                val right by animateDpAsState(side ?: 0.dp, Motion.calm())
                 ToastHost(
                     state = snackbar,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = left, end = right, bottom = if (isWide) 64.dp else 182.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (isWide) RulesWidth else 0.dp, end = right, bottom = if (isWide) 64.dp else 182.dp),
                 )
             }
 
@@ -335,7 +334,10 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(s.tabRules, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            EditorModeSwitch(state.editorMode, controller::setEditorMode)
+            // Its switch stands right above those in the cards below.
+            LabeledSwitch(s.modeAdvanced, state.editorMode == EditorMode.ADVANCED, {
+                controller.setEditorMode(if (it) EditorMode.ADVANCED else EditorMode.SIMPLE)
+            })
         }
         val content = Modifier.weight(1f).fillMaxWidth()
         AnimatedContent(state.editorMode, content.clipToBounds(), { Motion.sideways(targetState > initialState) }) { mode ->

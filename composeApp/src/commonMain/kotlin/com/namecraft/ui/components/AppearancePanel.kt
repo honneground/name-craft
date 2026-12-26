@@ -56,7 +56,7 @@ fun AppearancePanel(
     initialTab: AppearanceTab = AppearanceTab.THEME,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    OptionsSheet(SettingsStrings.APPEARANCE, AppearanceTab.entries, tab, { tab = it }, { it.title }, onClose, modifier) { page ->
+    OptionPages(SettingsStrings.APPEARANCE, AppearanceTab.entries, tab, { tab = it }, { it.title }, onClose, modifier) { page ->
         when (page) {
             AppearanceTab.THEME -> ThemePage(settings, systemColors, onChange)
             AppearanceTab.FILE_LIST -> FileListPage(settings, platform, onChange)
@@ -127,7 +127,7 @@ private fun ChangeColorCards(settings: AppSettings, onChange: ((AppSettings) -> 
             val colors = remember(settings, dark) { diffColorsFor(settings.copy(changePalette = palette), dark) }
             val label = when (palette) {
                 ChangePalette.GREEN_RED -> "Green, red"
-                ChangePalette.BLUE_ORANGE -> "Color-blind safe"
+                ChangePalette.BLUE_ORANGE -> "Color-blind"
                 ChangePalette.ACCENT -> "Theme color"
             }
             Card(label, settings.changePalette == palette, { onChange { it.copy(changePalette = palette) } }, Modifier.weight(1f)) {
@@ -154,7 +154,16 @@ private fun ListExample(settings: AppSettings) {
         }
         listOf(row("IMG_1015.jpg", "Trip_1015.jpg"), row("Notes  draft.txt", "Notes.txt"), row("report.pdf", "report.pdf"))
     }
-    Column(Modifier.clip(LocalUi.current.shapes.card), verticalArrangement = Arrangement.spacedBy(if (settings.showGridLines) RowGap else 0.dp)) {
+    val ui = LocalUi.current
+    // On the color it has around it in the window.
+    Column(
+        modifier = Modifier
+            .clip(ui.shapes.card)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(6.dp)
+            .clip(ui.shapes.inner),
+        verticalArrangement = Arrangement.spacedBy(if (settings.showGridLines) RowGap else 0.dp),
+    ) {
         rows.forEachIndexed { i, entry ->
             PreviewRow(entry, settings, VisibleColumns(size = false, modified = false), isWide = false, isOdd = i % 2 == 1, showPath = false)
         }

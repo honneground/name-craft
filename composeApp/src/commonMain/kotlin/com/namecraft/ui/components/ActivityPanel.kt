@@ -47,7 +47,7 @@ fun ActivityPanel(
     val s = LocalAppStrings.current
     val ui = LocalUi.current
     Column(modifier) {
-        SheetHeader(s.activityLog, onClose)
+        SideHeader(s.activityLog, onClose)
         if (entries.isEmpty()) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(ui.inset),
@@ -104,7 +104,7 @@ private fun EntryRow(entry: ActivityLogEntry, isFirst: Boolean, isLast: Boolean)
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(colors.surfaceBright)
+            .background(colors.surfaceContainer)
             .padding(horizontal = 14.dp, vertical = ui.rowPadding + 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

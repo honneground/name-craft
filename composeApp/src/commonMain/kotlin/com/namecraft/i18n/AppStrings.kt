@@ -11,7 +11,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 data class AppStrings(
     val appName: String,
     val sandboxBadge: String,
-    val modeSimple: String,
     val modeAdvanced: String,
     val openFolder: String,
     val addFiles: String,
@@ -151,7 +150,6 @@ data class AppStrings(
 val EnglishStrings = AppStrings(
     appName = "Name Craft",
     sandboxBadge = "Sandbox",
-    modeSimple = "Simple",
     modeAdvanced = "Advanced",
     openFolder = "Open folder",
     addFiles = "Add files",
