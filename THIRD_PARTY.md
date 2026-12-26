@@ -1,6 +1,6 @@
 # Third-party software
 
-Name Craft itself is under the [MIT License](LICENSE). Its programs contain work by others:
+Name Craft itself is under the [GNU General Public License, version 3](LICENSE). Its programs contain work by others:
 
 | Work | License | Used in |
 |---|---|---|
