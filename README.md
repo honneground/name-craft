@@ -6,7 +6,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
 
 ![Name Craft renaming photos, with the old and new names side by side](docs/screenshot.png)
 
-- **In the browser**: https://honneground.github.io/name-craft/ (renames files in your own folders in Chrome and Edge on a computer; other browsers can only try the sample files under *Settings > Advanced*)
+- **In the browser**: https://honneground.github.io/name-craft/ (renames files in your own folders in Chrome and Edge on a computer; other browsers can only try the sample files)
 - **Windows, macOS, Linux and Android**: download it from the [latest release](https://github.com/honneground/name-craft/releases/latest), which also tells which file is the right one and what to do about the warnings at the first start.
 
 ## Features
@@ -51,7 +51,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - **Settings, renaming**: stop on taken names or add a number in one of several formats, continue numbering across batches, ask before renaming, and undo history length.
   - **Settings, order**: by name, modified, created or taken date, size or type. The order also decides the numbering.
   - **Settings, general**: reopen the last folder, keep rules between sessions, remember the window size, and keep the window on top.
-  - **Settings, advanced** (off until you switch them on)
+  - **Settings, advanced**: opens made-up sample files to try the rules on, without touching your own. These are off until you switch them on:
     - Copy or move the files to another folder under their new names, on every platform. Nothing there is ever replaced, and moves can be undone.
     - A transfer can be paused, and goes on by itself where it stopped: after the app was closed, a crash, a power cut or a restart of the device. In a browser it may first ask for the folder again. Every file is written under a temporary name, compared with its original byte by byte, and only then named; a moved original is deleted last. Within one drive the desktop and Android versions move files directly.
     - On Android it runs in the background, with its progress and a Pause button in a notification. If Android ends the app or the device restarts, it goes on without being opened; only after a *Force stop* it waits for that.
@@ -94,7 +94,7 @@ Details are read from JPEG, PNG, WebP, TIFF, GIF, HEIC and AVIF pictures, common
 - **`composeApp/src/commonMain`**: Shared UI, state controller, Simple/Advanced rule models, diff engine, conflict validator, two-phase rename executor, reader for photo, video and music details, and localization resources.
 - **`composeApp/src/desktopMain`**: `java.nio.file` filesystem operations, drag-and-drop window integration, native file/folder pickers, transfers to other folders, and changes of dates and attributes.
 - **`composeApp/src/androidMain` & `androidApp`**: Native Storage Access Framework (`DocumentsContract` / `ContentResolver`) with recursive tree traversal for API 30+, plus standard storage compatibility for API 24–29.
-- **`composeApp/src/wasmJsMain`**: Kotlin/Wasm browser build. Real folders are reached through the File System Access API (files only, since browsers cannot rename folders); a sandbox in memory holds the sample files.
+- **`composeApp/src/wasmJsMain`**: Kotlin/Wasm browser build. Real folders are reached through the File System Access API (files only, since browsers cannot rename folders).
 
 ### Android Storage Notes
 

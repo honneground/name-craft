@@ -18,8 +18,9 @@ data class PlatformInfo(
     val name: String,
     val supportsDragAndDrop: Boolean = false,
     val supportsFilePicking: Boolean = true,
-    val isDemoSandbox: Boolean = false,
-    /** False where the system offers no access to folders, which leaves the samples in the settings. */
+    /** True in a browser, where files cannot be found again once the page is closed. */
+    val forgetsFiles: Boolean = false,
+    /** False where the system offers no access to folders, which leaves the samples. */
     val canOpenFolders: Boolean = true,
     val restrictionNote: String? = null,
     /** Whether dates and attributes can be changed. */
@@ -28,9 +29,6 @@ data class PlatformInfo(
     val canTransfer: Boolean = false,
     val canChangeWindowsAttributes: Boolean = false,
 )
-
-/** Where the sample files of a sandbox live. */
-const val SAMPLE_ROOT = "/Workspace"
 
 data class PickedSource(
     val rootRef: String,
@@ -44,7 +42,7 @@ data class PickedSource(
     val note: String? = null,
     /** Some systems can only rename files. */
     val canRenameFolders: Boolean = true,
-    /** Samples cannot leave their page. */
+    /** Samples have nothing to copy or move. */
     val canTransfer: Boolean = true,
     /** False where files could not be moved back, because their folder is not known. */
     val canMoveAway: Boolean = true,
@@ -91,8 +89,6 @@ interface PlatformFileSystem {
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
     ): PickedSource?
-
-    suspend fun resetDemo(): PickedSource? = null
 }
 
 /** Append-only log that is exclusively owned by one running batch. */

@@ -277,8 +277,12 @@ if switch is None:
     fail("there is no switch for transfers")
 tap(switch)
 snap("switched")
-shell("input keyevent KEYCODE_BACK")
-time.sleep(1)
+
+# The samples close the settings and are only names.
+tap(scroll_to("Open"))
+if find(lambda t: t.startswith("meeting_notes"), 10) is None:
+    fail("the sample files do not open")
+snap("samples")
 
 # A forced stop also takes away what the app had arranged with the system, so it goes on when it is opened.
 for mode in ("Copy", "Move"):

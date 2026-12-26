@@ -119,7 +119,7 @@ object SettingsStrings {
 
     const val SAMPLES = "Try it out"
     const val SAMPLES_TITLE = "Sample files"
-    const val SAMPLES_HINT = "Made-up names to test the rules on"
+    const val SAMPLES_HINT = "Made-up names to practice on"
     const val SAMPLES_OPEN = "Open"
 
     const val REOPEN = "Open the last folder at startup"

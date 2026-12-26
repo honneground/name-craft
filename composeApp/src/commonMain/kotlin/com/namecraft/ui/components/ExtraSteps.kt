@@ -74,6 +74,7 @@ private fun ChangeStep(state: NameCraftUiState, controller: NameCraftController)
     val changes = state.fileChanges
     val ui = LocalUi.current
     Section(BatchStrings.CHANGES, icon = Icons.Rounded.Event) {
+        if (state.hasSamples) return@Section HintText(BatchStrings.SAMPLES_STAY)
         FieldLabel(BatchStrings.TIME)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (source in TimeSource.entries) {

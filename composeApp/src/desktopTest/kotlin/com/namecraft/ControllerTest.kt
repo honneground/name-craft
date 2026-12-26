@@ -206,6 +206,52 @@ class ControllerTest {
         assertEquals(2, c.settled { it.canRenameFolders }.previewItems.size)
     }
 
+    @Test
+    fun samplesNeverMixWithRealFiles() = runBlocking {
+        create("a.txt")
+        val c = controller()
+        c.updateSettings { it.copy(reopenLastFolder = true, includeSubfolders = true, undoLimit = 5, allowFileChanges = true) }
+        c.setTarget(RenameTarget.BOTH)
+        c.updateFileChanges { it.copy(readOnly = true) }
+        c.updateSimpleConfig { it.copy(prefix = "p_") }
+        c.loadSource { sub, progress -> DesktopFileSystem().loadDroppedFiles(listOf(files), sub, progress) }
+        c.settled { it.canExecute }
+        c.executeRename()
+        c.settled { it.undoStack.size == 1 }
+
+        c.openSamples()
+        val opened = c.settled { it.hasSamples && it.canExecute }
+        assertEquals(11, opened.allItems.count { !it.isHidden })
+        assertTrue(opened.previewItems.none { it.change != null }, "samples have no attributes")
+        // More often than the history is long.
+        repeat(7) {
+            c.executeRename()
+            c.settled { it.rulesApplied }
+            c.reapplyRules()
+            c.settled { it.canExecute }
+        }
+        val renamed = c.settled { it.undoStack.size == 6 }
+        assertTrue("p_".repeat(7) + "Archive/" + "p_".repeat(7) + "scan_001.png" in renamed.allItems.map { it.relativeDisplayPath })
+        assertEquals(listOf("p_a.txt"), names())
+        assertFalse("sample:" in File(config, "undo_history.json").readText())
+
+        c.undoLastBatch()
+        val undone = c.settled { it.undoStack.size == 5 }
+        assertTrue("p_".repeat(6) + "Archive/" + "p_".repeat(6) + "scan_001.png" in undone.allItems.map { it.relativeDisplayPath })
+
+        // They start over, and what was done to them goes with them.
+        c.openSamples()
+        assertEquals(1, c.settled { it.undoStack.size == 1 && it.allItems.any { item -> item.name == "Archive" } }.undoStack.size)
+        c.flush()
+
+        // The next start knows the real folder and its history only.
+        val next = controller()
+        assertEquals(files.name, next.settled { it.rootRef != null }.rootLabel)
+        next.undoLastBatch()
+        next.settled { it.undoStack.isEmpty() }
+        assertEquals(listOf("a.txt"), names())
+    }
+
     /** An older preview that finishes late must not pass for the current one. */
     @Test
     fun aSettledPreviewAlwaysShowsTheCurrentRules() = runBlocking {

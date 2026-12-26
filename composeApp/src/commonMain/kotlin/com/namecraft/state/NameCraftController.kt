@@ -62,6 +62,7 @@ import com.namecraft.model.withCollapsed
 import com.namecraft.model.withEnabled
 import com.namecraft.model.withId
 import com.namecraft.platform.AppendLog
+import com.namecraft.platform.FilesWithSamples
 import com.namecraft.platform.HttpReply
 import com.namecraft.platform.PickedSource
 import com.namecraft.platform.PlatformFileSystem
@@ -71,6 +72,7 @@ import com.namecraft.platform.PlatformStorage
 import com.namecraft.platform.SAMPLE_ROOT
 import com.namecraft.platform.UpdateInstaller
 import com.namecraft.platform.currentTimeMillis
+import com.namecraft.platform.isSampleRef
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -196,8 +198,10 @@ data class NameCraftUiState(
     val transferModes: List<TransferMode>
         get() = TransferMode.entries.filter { it != TransferMode.MOVE || canMoveAway }
 
+    val hasSamples: Boolean get() = rootRef == SAMPLE_ROOT
+
     val activeFileChanges: FileChanges
-        get() = if (settings.allowFileChanges && !rulesApplied) fileChanges else FileChanges()
+        get() = if (settings.allowFileChanges && !hasSamples && !rulesApplied) fileChanges else FileChanges()
 
     val activeRules: List<RenameRule>
         get() = when (editorMode) {
@@ -255,12 +259,14 @@ val NameCraftUiState.batchKind: BatchKind
 
 class NameCraftController(
     private val scope: CoroutineScope,
-    val fileSystem: PlatformFileSystem,
+    fileSystem: PlatformFileSystem,
     private val storage: PlatformStorage,
     updateSource: UpdateSource = UpdateSource(),
     updateInstaller: UpdateInstaller? = null,
     httpGet: suspend (url: String) -> HttpReply = { com.namecraft.platform.httpGet(it) },
 ) {
+    val fileSystem = FilesWithSamples(fileSystem)
+
     val updates = UpdateChecker(
         scope, storage, APP_VERSION, isWeb = fileSystem.info.kind == PlatformKind.WEB, updateSource, updateInstaller, httpGet,
     )
@@ -305,7 +311,7 @@ class NameCraftController(
 
     init {
         loadPersistedState()
-        if (fileSystem.info.isDemoSandbox) {
+        if (fileSystem.info.forgetsFiles) {
             scope.launch { withContext(Dispatchers.Default) { lookForTransfer() } }
         } else {
             scope.launch {
@@ -355,8 +361,8 @@ class NameCraftController(
             }
         }
 
-        // The sandbox starts over on every visit, so an older history would point at nothing.
-        if (fileSystem.info.isDemoSandbox) return
+        // An older history would point at nothing.
+        if (fileSystem.info.forgetsFiles) return
         storage.readText(KEY_UNDO)?.let { raw ->
             runCatching { json.decodeFromString<List<UndoBatch>>(raw) }.getOrNull()?.let { history ->
                 _state.update { it.copy(undoStack = history) }
@@ -545,14 +551,17 @@ class NameCraftController(
     /** Stores only what the user asked to have back at the next start. */
     private fun persistSession() {
         val s = _state.value
-        if (fileSystem.info.isDemoSandbox && !s.settings.restoreRules) return
+        if (fileSystem.info.forgetsFiles && !s.settings.restoreRules) return
         if (!s.settings.restoreRules && !s.settings.reopenLastFolder) return
         // Individually picked items are not a folder that could be opened again.
-        val folder = if (s.settings.reopenLastFolder && s.selectionRefs == null) s.rootRef else null
+        val reopens = s.settings.reopenLastFolder && s.selectionRefs == null
+        // The samples do not take the place of the last real folder.
+        val earlier = if (reopens && s.hasSamples) readSession() else null
+        val folder = if (!reopens) null else if (s.hasSamples) earlier?.rootRef else s.rootRef
         val rules = s.settings.restoreRules
         val session = SavedSession(
             rootRef = folder,
-            rootLabel = if (folder != null) s.rootLabel else null,
+            rootLabel = if (folder == null) null else if (s.hasSamples) earlier?.rootLabel else s.rootLabel,
             editorMode = if (rules) s.editorMode else EditorMode.SIMPLE,
             simpleConfig = if (rules) s.simpleConfig else SimpleConfig(),
             advancedRules = if (rules) s.advancedRules else emptyList(),
@@ -579,8 +588,8 @@ class NameCraftController(
     }
 
     private fun persistUndoHistory(): Boolean =
-        fileSystem.info.isDemoSandbox ||
-            storage.writeText(KEY_UNDO, compactJson.encodeToString(_state.value.undoStack))
+        fileSystem.info.forgetsFiles ||
+            storage.writeText(KEY_UNDO, compactJson.encodeToString(_state.value.undoStack.filterNot { it.isOfSamples }))
 
     private fun showBanner(message: String, offersUndo: Boolean = false, kind: BannerKind = BannerKind.PROBLEM) {
         _state.update { it.copy(statusBanner = message, bannerOffersUndo = offersUndo, bannerKind = kind) }
@@ -590,14 +599,13 @@ class NameCraftController(
 
     /** Opens the samples, or starts them over. */
     fun openSamples() {
-        if (!fileSystem.info.isDemoSandbox || _state.value.isExecuting) return
+        if (_state.value.isExecuting) return
         // The samples start over; what was renamed elsewhere can still be undone.
         _state.update { state ->
-            state.copy(undoStack = state.undoStack.filterNot { batch -> batch.mappings.any { it.oldRef.startsWith("$SAMPLE_ROOT/") } })
+            state.copy(undoStack = state.undoStack.filterNot { it.isOfSamples })
         }
         launchScan("Failed to load the samples") {
-            val picked = fileSystem.resetDemo() ?: return@launchScan null
-            picked.copy(items = fileSystem.scanRoot(picked.rootRef, _state.value.includeSubfolders) {})
+            fileSystem.openSamples(_state.value.includeSubfolders)
         }
     }
 
@@ -975,7 +983,7 @@ class NameCraftController(
             }
             return
         }
-        launchBatch(snapshot.batchKind, total = snapshot.summary.changedCount, fallbackError = "Execution error") { journal, onProgress ->
+        launchBatch(snapshot.batchKind, snapshot.hasSamples, total = snapshot.summary.changedCount, fallbackError = "Execution error") { journal, onProgress ->
             val result = TwoPhaseRenameExecutor.execute(
                 items = snapshot.previewItems,
                 ops = fileSystem.renameOperations,
@@ -1007,7 +1015,7 @@ class NameCraftController(
             startTransfer(null, batch.mappings.size, snapshot) { TransferJob.undoing(batch, newToken(), currentTimeMillis()) }
             return
         }
-        launchBatch(null, total = batch.mappings.size, fallbackError = "Undo failed") { journal, onProgress ->
+        launchBatch(null, batch.isOfSamples, total = batch.mappings.size, fallbackError = "Undo failed") { journal, onProgress ->
             val result = TwoPhaseRenameExecutor.undo(
                 batch = batch,
                 ops = fileSystem.renameOperations,
@@ -1027,8 +1035,16 @@ class NameCraftController(
         }
     }
 
+    private val UndoBatch.isOfSamples get() = mappings.any { isSampleRef(it.oldRef) }
+
+    /** Trying things out on the samples never pushes a rename of real files out of the history. */
+    private fun List<UndoBatch>.limited(limit: Int): List<UndoBatch> {
+        val kept = groupBy { it.isOfSamples }.values.flatMap { it.take(limit) }.toSet()
+        return filter { it in kept }
+    }
+
     private fun NameCraftUiState.withDone(batch: UndoBatch) = copy(
-        undoStack = (listOf(batch) + undoStack.filterNot { it.id == batch.id }).take(settings.undoLimit),
+        undoStack = (listOf(batch) + undoStack.filterNot { it.id == batch.id }).limited(settings.undoLimit),
         selectionRefs = selectionRefs?.let { RefRemapper.forward(it, batch.mappings) },
         excluded = RefRemapper.forward(excluded.toList(), batch.mappings).toSet(),
         manualOrder = manualOrder?.let { RefRemapper.forward(it, batch.mappings) },
@@ -1278,13 +1294,14 @@ class NameCraftController(
      */
     private fun launchBatch(
         kind: BatchKind?,
+        isOfSamples: Boolean,
         total: Int,
         fallbackError: String,
         run: suspend (RenameJournal, onProgress: (Int, Int) -> Unit) -> Unit,
     ) = launchWork(kind, total, canPause = false, fallbackError) {
         recoverInterruptedBatch()
-        // Files in a browser cannot be found again once the page is closed.
-        val log = if (fileSystem.info.isDemoSandbox) null else openLog(KEY_JOURNAL)
+        // Neither files in a browser nor samples can be found again later.
+        val log = if (fileSystem.info.forgetsFiles || isOfSamples) null else openLog(KEY_JOURNAL)
         var isStored = false
         try {
             run(log?.let(::LogRenameJournal) ?: RenameJournal.None) { done, all ->
@@ -1362,14 +1379,14 @@ class NameCraftController(
      * are left alone until the user decides, since their drive may not even be connected.
      */
     private suspend fun recoverInterruptedBatch() = recovery.withLock {
-        if (fileSystem.info.isDemoSandbox) return@withLock
+        if (fileSystem.info.forgetsFiles) return@withLock
         val lines = storage.readLeftoverLog(KEY_JOURNAL) ?: return@withLock
         val batch = JournalRecovery.recover(lines, fileSystem.renameOperations)
         if (batch != null) {
             _state.update { state ->
                 state.copy(
                     undoStack = (listOf(batch) + state.undoStack.filterNot { it.id == batch.id })
-                        .take(state.settings.undoLimit),
+                        .limited(state.settings.undoLimit),
                     statusBanner = currentStrings().interruptedBatch(batch.mappings.size),
                     bannerOffersUndo = true,
                     bannerKind = BannerKind.INFO,

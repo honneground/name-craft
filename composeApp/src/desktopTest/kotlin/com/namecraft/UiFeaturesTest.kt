@@ -127,6 +127,19 @@ class UiFeaturesTest : UiRenderTest() {
     }
 
     @Test
+    fun theSettingsOpenTheSamples() = runBlocking {
+        val c = controller("samples")
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.updateSettings { it.copy(allowTransfer = true, allowFileChanges = true) }
+        c.updateSimpleConfig { it.copy(prefix = "Trip_") }
+        c.openPanel(SidePanel.SETTINGS)
+        render("samples", c, height = 1300, clicks = listOf(Offset(1107f, 421f)), settingsTab = SettingsTab.ADVANCED)
+        assertTrue(c.state.value.hasSamples, "the button does nothing")
+        assertTrue(c.state.value.sidePanel == null, "the settings stay in the way")
+        render("samples-phone", c, 400, 860)
+    }
+
+    @Test
     fun advancedFeaturesAppearBelowTheRules() = runBlocking {
         val c = controller("extra")
         c.setThemeMode(ThemeMode.LIGHT)

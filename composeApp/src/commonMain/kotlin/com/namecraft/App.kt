@@ -186,11 +186,9 @@ fun App(
                         updateStatus = updates.status,
                         onCheckForUpdates = controller.updates::check,
                         onShowUpdate = controller.updates::show,
-                        onOpenSamples = if (!state.platformInfo.isDemoSandbox) null else {
-                            {
-                                controller.openSamples()
-                                controller.closeSide()
-                            }
+                        onOpenSamples = {
+                            controller.openSamples()
+                            controller.closeSide()
                         },
                         initialTab = initialSettingsTab,
                     )

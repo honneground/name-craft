@@ -5,8 +5,8 @@ import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
 import com.namecraft.platform.Picture
 import com.namecraft.platform.PlatformFileSystem
-import com.namecraft.platform.SAMPLE_ROOT
 import com.namecraft.platform.decodePicture
+import com.namecraft.platform.isSampleRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -48,7 +48,7 @@ private suspend fun <T> readable(read: suspend () -> T): T? = try {
 
 private suspend fun PlatformFileSystem.contentsOf(item: FileItem): FileContents {
     if (item.isDirectory) return FileContents.Unknown
-    if (info.isDemoSandbox && item.platformRef.startsWith("$SAMPLE_ROOT/")) return FileContents.Sample
+    if (isSampleRef(item.platformRef)) return FileContents.Sample
     if (item.sizeBytes == 0L) return FileContents.Empty
     val isPicture = FileKind.of(item) == FileKind.IMAGE && !item.name.endsWith(".svg", ignoreCase = true)
     if (isPicture) {

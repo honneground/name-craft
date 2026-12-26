@@ -2,15 +2,11 @@ An early version of Name Craft, which renames many files at once. New names appe
 
 ## What's new
 
-- **Updates install inside the app.** From this version on, *Check for updates* shows what is new, downloads it with its progress, checks the signature and installs it. On Windows, macOS and as an AppImage the program closes and comes back as the new version. Android asks you to confirm, and the `.deb` version shows the command to run.
-- An interrupted download goes on where it stopped, and one that is complete is offered again at the next start.
-- On a phone the app opens with **Preview**, where you choose the folder.
-- *General* is now the last page of the settings.
-- On a computer the icon and the name no longer appear twice. On Windows 11 the title bar has the colors of the app.
+- **Sample files everywhere.** Under *Settings > Advanced*, every version can now open made-up files to try the rules on, not only the one in the browser. They are only names in memory: nothing is written to your device, and your own files and their Undo history stay out of it.
 
 ## What it can do
 
-- **Update** under *Settings > General*, only when you ask. It can also look for a new version once a day, if you switch that on.
+- **Update** inside the app under *Settings > General*, only when you ask. It shows what is new, downloads it, checks the signature and installs it; the `.deb` version shows the command to run. It can also look for a new version once a day, if you switch that on.
 - **Copy or move** files to another folder under their new names, on every platform. Switch it on under *Settings > Advanced*.
 - **Interruptions do no harm.** Every copy is compared with its original, and a moved original is deleted last. After a crash, a restart or a closed app the transfer goes on by itself.
 - **Android works in the background**, with the progress in a notification.

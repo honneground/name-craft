@@ -42,13 +42,12 @@ fun SettingsPanel(
     updateStatus: UpdateStatus,
     onCheckForUpdates: () -> Unit,
     onShowUpdate: () -> Unit,
-    /** Null where there are none. */
-    onOpenSamples: (() -> Unit)?,
+    onOpenSamples: () -> Unit,
     modifier: Modifier = Modifier,
     initialTab: SettingsTab = SettingsTab.RENAMING,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    OptionPages(LocalAppStrings.current.settings, SettingsTab.entries.filter { it != SettingsTab.ADVANCED || platform.canChangeFiles || platform.canTransfer || onOpenSamples != null }, tab, { tab = it }, { it.title }, onClose, modifier) { page ->
+    OptionPages(LocalAppStrings.current.settings, SettingsTab.entries, tab, { tab = it }, { it.title }, onClose, modifier) { page ->
         when (page) {
             SettingsTab.RENAMING -> RenamingPage(settings, onChange)
             SettingsTab.ORDER -> OrderPage(settings, onChange)
@@ -118,15 +117,13 @@ private fun AdvancedPage(
     settings: AppSettings,
     platform: PlatformInfo,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
-    onOpenSamples: (() -> Unit)?,
+    onOpenSamples: () -> Unit,
 ) {
     if (platform.canChangeFiles || platform.canTransfer) BeyondNames(settings, platform, onChange)
-    if (onOpenSamples != null) {
-        SettingsGroup(SettingsStrings.SAMPLES) {
-            Segment(Modifier) {
-                SettingLabel(SettingsStrings.SAMPLES_TITLE, SettingsStrings.SAMPLES_HINT, Modifier.weight(1f))
-                AppButton(SettingsStrings.SAMPLES_OPEN, onOpenSamples)
-            }
+    SettingsGroup(SettingsStrings.SAMPLES) {
+        Segment(Modifier) {
+            SettingLabel(SettingsStrings.SAMPLES_TITLE, SettingsStrings.SAMPLES_HINT, Modifier.weight(1f))
+            AppButton(SettingsStrings.SAMPLES_OPEN, onOpenSamples)
         }
     }
 }
@@ -157,7 +154,7 @@ private fun GeneralPage(
     updates: @Composable () -> Unit,
 ) {
     SettingsGroup(SettingsStrings.STARTUP) {
-        if (!platform.isDemoSandbox) {
+        if (!platform.forgetsFiles) {
             SwitchSetting(SettingsStrings.REOPEN, null, settings.reopenLastFolder) { v -> onChange { it.copy(reopenLastFolder = v) } }
         }
         SwitchSetting(SettingsStrings.RESTORE_RULES, null, settings.restoreRules) { v -> onChange { it.copy(restoreRules = v) } }
