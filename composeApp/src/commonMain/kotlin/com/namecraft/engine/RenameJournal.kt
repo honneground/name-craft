@@ -85,14 +85,18 @@ object JournalRecovery {
         unresolved?.let { step ->
             val entry = current[step.entry]
             if (!ops.exists(entry.newRef)) {
-                val ref = ops.resolveChildRef(entry.parentRef, step.to)
+                val ref = ops.resolveChildRef(entry.movedTo ?: entry.parentRef, step.to)
                 if (ref != null && ops.exists(ref)) {
                     current[step.entry] = entry.copy(newRef = ref, newName = step.to)
+                } else if (entry.movedTo != null && ops.exists(entry.oldRef)) {
+                    // It was on its way back.
+                    current[step.entry] = entry.copy(newRef = entry.oldRef, newName = entry.oldName)
                 }
             }
         }
 
-        val displaced = current.filter { it.newRef != it.oldRef || it.newName != it.oldName }
+        // Bringing back a date that never changed does no harm.
+        val displaced = current.filter { it.newRef != it.oldRef || it.newName != it.oldName || it.before != null }
         return if (displaced.isEmpty()) null else batch.copy(mappings = displaced)
     }
 

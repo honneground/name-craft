@@ -43,6 +43,15 @@ object NaturalOrder : Comparator<String> {
         val byKey = when (settings.sortKey) {
             SortKey.NAME -> byPath
             SortKey.MODIFIED -> compareBy<FileItem> { it.lastModifiedMillis }.then(byPath)
+            SortKey.CREATED -> compareBy<FileItem> { it.createdMillis }.then(byPath)
+            // Files without a photo date go where their modified date puts them.
+            SortKey.TAKEN -> HashMap<String, Long>().let { times ->
+                compareBy<FileItem> { item ->
+                    times.getOrPut(item.id) {
+                        item.exifDate?.let(DateFormatter::parse)?.let(DateFormatter::epochMillis) ?: item.lastModifiedMillis
+                    }
+                }.then(byPath)
+            }
             SortKey.SIZE -> compareBy<FileItem> { it.sizeBytes }.then(byPath)
             SortKey.TYPE -> compareBy<FileItem> { splitName(it.name, it.isDirectory).second.lowercase() }.then(byPath)
         }

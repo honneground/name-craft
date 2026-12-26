@@ -1,7 +1,9 @@
 package com.namecraft.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,15 +28,30 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,9 +62,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -58,7 +78,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -72,6 +96,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.SizeFormatter
+import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.model.AppSettings
 import com.namecraft.model.ChangeHighlight
@@ -82,8 +107,11 @@ import com.namecraft.model.IssueSeverity
 import com.namecraft.model.PreviewItem
 import com.namecraft.model.RenameTarget
 import com.namecraft.model.SortKey
+import com.namecraft.model.StateChange
+import com.namecraft.platform.PlatformKind
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
+import com.namecraft.state.batchKind
 import com.namecraft.ui.theme.DiffColors
 import com.namecraft.ui.theme.LocalDiffColors
 import com.namecraft.ui.theme.LocalUi
@@ -93,6 +121,8 @@ private val SizeColumn = 76.dp
 private val DateColumn = 122.dp
 private val ColumnGap = 16.dp
 private val IconGap = 11.dp
+private val HandleWidth = 20.dp
+private val MenuWidth = 28.dp
 
 /** Rows are set apart by the window showing through, not by lines. */
 internal val RowGap = 2.dp
@@ -102,6 +132,8 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
     val ui = LocalUi.current
     val hasSource = state.rootRef != null
     val hasActions = hasSource || state.undoStack.isNotEmpty()
+    var editing by remember { mutableStateOf<PreviewItem?>(null) }
+    var pastingNames by remember { mutableStateOf(false) }
     BoxWithConstraints(modifier) {
         val isWide = maxWidth >= 540.dp
         val singleRow = maxWidth >= 800.dp
@@ -110,7 +142,7 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
             modified = state.settings.showModified && maxWidth >= 740.dp,
         )
         Column(Modifier.fillMaxSize()) {
-            if (hasSource) Toolbar(state, controller, isWide, singleRow)
+            if (hasSource) Toolbar(state, controller, isWide, singleRow) { pastingNames = true }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -124,13 +156,34 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
                 } else if (state.visiblePreviewItems.isEmpty()) {
                     Blank { if (!state.isScanning && !state.isPreviewStale) NothingToShow(state) }
                 } else {
-                    if (isWide) ColumnHeader(state.settings, columns, controller::sortBy)
-                    PreviewList(state, columns, isWide)
+                    if (isWide) ColumnHeader(state, controller, columns)
+                    PreviewList(state, controller, columns, isWide) { editing = it }
                 }
             }
             Progress(state, controller)
             if (hasActions) ActionBar(state, controller, isWide)
         }
+    }
+    editing?.let { entry ->
+        NameEditDialog(
+            entry = entry,
+            onConfirm = {
+                editing = null
+                controller.setManualName(entry.item.id, it)
+            },
+            onDismiss = { editing = null },
+        )
+    }
+    if (pastingNames) {
+        NameListDialog(
+            match = controller::matchNameList,
+            itemCount = state.summary.totalMatched - state.summary.excludedCount,
+            onApply = {
+                pastingNames = false
+                controller.applyNameList(it)
+            },
+            onDismiss = { pastingNames = false },
+        )
     }
 }
 
@@ -141,7 +194,13 @@ private fun Blank(content: @Composable () -> Unit) = CompositionLocalProvider(Lo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, isWide: Boolean, singleRow: Boolean) {
+private fun Toolbar(
+    state: NameCraftUiState,
+    controller: NameCraftController,
+    isWide: Boolean,
+    singleRow: Boolean,
+    onPasteNames: () -> Unit,
+) {
     val s = LocalAppStrings.current
     val ui = LocalUi.current
     val filter: @Composable (Modifier) -> Unit = {
@@ -176,6 +235,32 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
         CheckOption(s.includeHidden, state.includeHidden, controller::setIncludeHidden)
         CheckOption(s.changedOnly, state.changedOnly, controller::setChangedOnly)
     }
+    val menu: @Composable () -> Unit = {
+        MoreMenu(BatchStrings.LIST_MENU) { close ->
+            @Composable
+            fun item(label: String, icon: ImageVector, action: () -> Unit) = MenuItem(label, icon) {
+                close()
+                action()
+            }
+            item(BatchStrings.NAME_LIST, Icons.Rounded.ContentPaste, onPasteNames)
+            item(BatchStrings.COPY_NAMES, Icons.Rounded.ContentCopy, controller::copyCurrentNames)
+            // Wide lists have a box for this above their rows.
+            if (!isWide && state.summary.excludedCount > 0) {
+                item(BatchStrings.INCLUDE_ALL, Icons.Rounded.CheckBox) { controller.setAllIncluded(true) }
+            }
+            if (!isWide && state.summary.excludedCount < state.summary.totalMatched) {
+                item(BatchStrings.INCLUDE_NONE, Icons.Rounded.CheckBoxOutlineBlank) { controller.setAllIncluded(false) }
+            }
+            if (state.manualOrder == null) {
+                item(BatchStrings.ARRANGE, Icons.Rounded.DragIndicator) { controller.setManualOrder(true) }
+            } else {
+                item(BatchStrings.SORT_AGAIN, Icons.Rounded.SwapVert) { controller.setManualOrder(false) }
+            }
+            if (state.manualNames.isNotEmpty()) {
+                item(BatchStrings.dropManual(state.manualNames.size), Icons.Rounded.RestartAlt, controller::clearManualNames)
+            }
+        }
+    }
     if (singleRow) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = ui.gap),
@@ -185,6 +270,7 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
             filter(Modifier.weight(1f))
             if (state.canRenameFolders) target(Modifier)
             options()
+            menu()
         }
     } else {
         Column(
@@ -195,9 +281,13 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
                 Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
                     filter(Modifier.weight(1f))
                     if (state.canRenameFolders) target(Modifier)
+                    menu()
                 }
             } else {
-                filter(Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
+                    filter(Modifier.weight(1f))
+                    menu()
+                }
                 if (state.canRenameFolders) target(Modifier.fillMaxWidth())
             }
             FlowRow(
@@ -211,16 +301,17 @@ private fun Toolbar(state: NameCraftUiState, controller: NameCraftController, is
 internal data class VisibleColumns(val size: Boolean, val modified: Boolean)
 
 @Composable
-private fun ColumnHeader(settings: AppSettings, columns: VisibleColumns, onSort: (SortKey) -> Unit) {
+private fun ColumnHeader(state: NameCraftUiState, controller: NameCraftController, columns: VisibleColumns) {
+    val settings = state.settings
     val s = LocalAppStrings.current
     val ui = LocalUi.current
 
     @Composable
     fun title(text: String, key: SortKey?, modifier: Modifier, end: Boolean = false) {
-        val active = key != null && settings.sortKey == key
+        val active = key != null && settings.sortKey == key && state.manualOrder == null
         Row(
             modifier = modifier
-                .then(if (key != null) Modifier.clickable(role = Role.Button) { onSort(key) } else Modifier)
+                .then(if (key != null) Modifier.clickable(role = Role.Button) { controller.sortBy(key) } else Modifier)
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp, if (end) Alignment.End else Alignment.Start),
@@ -250,27 +341,120 @@ private fun ColumnHeader(settings: AppSettings, columns: VisibleColumns, onSort:
         horizontalArrangement = Arrangement.spacedBy(ColumnGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        title(s.currentNameHeader, SortKey.NAME, Modifier.weight(1f).padding(start = if (settings.showIcons) ui.tile + IconGap else 0.dp))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(IconGap), verticalAlignment = Alignment.CenterVertically) {
+            if (state.manualOrder != null) Spacer(Modifier.width(HandleWidth))
+            IncludeMark(
+                state = when (state.summary.excludedCount) {
+                    0 -> ToggleableState.On
+                    state.summary.totalMatched -> ToggleableState.Off
+                    else -> ToggleableState.Indeterminate
+                },
+                label = BatchStrings.INCLUDE_ALL,
+            ) { controller.setAllIncluded(state.summary.excludedCount > 0) }
+            title(s.currentNameHeader, SortKey.NAME, Modifier.weight(1f).padding(start = if (settings.showIcons) ui.tile + IconGap else 0.dp))
+        }
         title(s.newNameHeader, null, Modifier.weight(1f))
         if (columns.size) title(s.sizeHeader, SortKey.SIZE, Modifier.width(SizeColumn), end = true)
         if (columns.modified) title(s.modifiedHeader, SortKey.MODIFIED, Modifier.width(DateColumn))
+        Spacer(Modifier.width(MenuWidth))
+    }
+}
+
+/** The box that takes an item into the batch. */
+@Composable
+private fun IncludeMark(state: ToggleableState, label: String, onToggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(6.dp)
+    val isOff = state == ToggleableState.Off
+    Box(
+        modifier = Modifier
+            .size(width = 22.dp, height = 28.dp)
+            .triStateToggleable(state, remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox, onClick = onToggle)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(shape)
+                .background(if (isOff) colors.surfaceContainerHigh else colors.primary)
+                .then(if (isOff) Modifier.border(1.5.dp, colors.outline, shape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!isOff) {
+                val icon = if (state == ToggleableState.On) Icons.Rounded.Check else Icons.Rounded.Remove
+                Icon(icon, null, Modifier.size(14.dp), tint = colors.onPrimary)
+            }
+        }
+    }
+}
+
+/** What can be done with a row. The example on the appearance sheet has none of it. */
+internal class RowActions(
+    val setIncluded: (Boolean) -> Unit,
+    val edit: () -> Unit,
+    val useRules: () -> Unit,
+    val toTop: () -> Unit,
+    val toBottom: () -> Unit,
+    /** Set while the list is arranged by hand. */
+    val dragHandle: Modifier?,
+    /** Without a mouse there is no hovering that could bring the menu up. */
+    val alwaysShowMenu: Boolean,
+)
+
+@Composable
+private fun RowMenu(entry: PreviewItem, actions: RowActions, visible: Boolean) {
+    Box(Modifier.width(MenuWidth).alpha(if (visible) 1f else 0f)) {
+        var open by remember { mutableStateOf(false) }
+        IconAction(Icons.Rounded.MoreVert, BatchStrings.ROW_MENU, { open = true }, size = MenuWidth, active = open)
+        AppMenu(open, { open = false }) {
+            @Composable
+            fun item(label: String, icon: ImageVector, action: () -> Unit) = MenuItem(label, icon) {
+                open = false
+                action()
+            }
+            item(BatchStrings.EDIT_NAME, Icons.Rounded.Edit, actions.edit)
+            if (entry.isManual) item(BatchStrings.USE_RULES, Icons.Rounded.RestartAlt, actions.useRules)
+            item(BatchStrings.TO_TOP, Icons.Rounded.VerticalAlignTop, actions.toTop)
+            item(BatchStrings.TO_BOTTOM, Icons.Rounded.VerticalAlignBottom, actions.toBottom)
+        }
     }
 }
 
 @Composable
-private fun PreviewList(state: NameCraftUiState, columns: VisibleColumns, isWide: Boolean) {
+private fun PreviewList(
+    state: NameCraftUiState,
+    controller: NameCraftController,
+    columns: VisibleColumns,
+    isWide: Boolean,
+    onEdit: (PreviewItem) -> Unit,
+) {
     val settings = state.settings
     val listState = rememberLazyListState()
+    val items = state.visiblePreviewItems
+    val drag = rememberRowDrag(listState, controller::moveItem)
+    val alwaysShowMenu = !isWide || state.platformInfo.kind == PlatformKind.ANDROID
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(if (settings.showGridLines) RowGap else 0.dp),
         ) {
-            itemsIndexed(state.visiblePreviewItems, key = { _, entry -> entry.item.id }) { index, entry ->
+            itemsIndexed(items, key = { _, entry -> entry.item.id }) { index, entry ->
+                val id = entry.item.id
                 PreviewRow(
                     entry, settings, columns, isWide, index % 2 == 1, state.includeSubfolders,
-                    isLast = index == state.visiblePreviewItems.lastIndex,
+                    isLast = index == items.lastIndex,
+                    isDragged = drag.id == id,
+                    actions = RowActions(
+                        setIncluded = { controller.setIncluded(id, it) },
+                        edit = { onEdit(entry) },
+                        useRules = { controller.setManualName(id, null) },
+                        toTop = { controller.moveItem(id, items.first().item.id) },
+                        toBottom = { controller.moveItem(id, items.last().item.id) },
+                        dragHandle = if (state.manualOrder == null) null else Modifier.pointerInput(id) { drag.follow(this, id) },
+                        alwaysShowMenu = alwaysShowMenu,
+                    ),
                 )
             }
         }
@@ -288,14 +472,21 @@ internal fun PreviewRow(
     showPath: Boolean,
     /** Closes the container with its round corners, also when the list is shorter than the pane. */
     isLast: Boolean = false,
+    isDragged: Boolean = false,
+    actions: RowActions? = null,
 ) {
     val ui = LocalUi.current
+    val noteIndent = (if (settings.showIcons) ui.tile + IconGap else 0.dp) + (if (actions != null) 22.dp + IconGap else 0.dp) +
+        (if (actions?.dragHandle != null) HandleWidth + IconGap else 0.dp)
     val joint = if (settings.showGridLines) ui.shapes.inner else RoundedCornerShape(0.dp)
     val shape = if (isLast) joint.copy(bottomStart = ui.shapes.panel.bottomStart, bottomEnd = ui.shapes.panel.bottomEnd) else joint
     val colors = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
+    val edit by rememberUpdatedState(actions?.edit ?: {})
+    val faded = if (entry.isExcluded) Modifier.alpha(0.45f) else Modifier
     val background = when {
+        isDragged -> colors.primaryContainer
         entry.hasBlockingIssue -> colors.errorContainer.copy(alpha = 0.55f).compositeOver(colors.surfaceBright)
         settings.stripedRows && isOdd -> colors.surfaceContainerLow
         hovered -> lerp(colors.surfaceBright, colors.primaryContainer, 0.45f)
@@ -307,6 +498,7 @@ internal fun PreviewRow(
             .clip(shape)
             .background(background)
             .hoverable(interactions)
+            .then(if (actions == null) Modifier else Modifier.pointerInput(entry.item.id) { detectTapGestures(onDoubleTap = { edit() }) })
             .padding(horizontal = ui.inset, vertical = ui.rowPadding),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -319,8 +511,18 @@ internal fun PreviewRow(
                 horizontalArrangement = Arrangement.spacedBy(IconGap),
                 verticalAlignment = if (isWide || !entry.isChanged) Alignment.CenterVertically else Alignment.Top,
             ) {
-                if (settings.showIcons) ItemIcon(entry.item)
-                Column {
+                if (actions?.dragHandle != null) {
+                    Box(actions.dragHandle.size(width = HandleWidth, height = 28.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.DragIndicator, BatchStrings.DRAG, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                    }
+                }
+                if (actions != null) {
+                    IncludeMark(if (entry.isExcluded) ToggleableState.Off else ToggleableState.On, "${BatchStrings.INCLUDE} ${entry.item.name}") {
+                        actions.setIncluded(entry.isExcluded)
+                    }
+                }
+                if (settings.showIcons) Box(faded) { ItemIcon(entry.item) }
+                Column(faded) {
                     if (showPath && entry.item.relativeParentPath.isNotEmpty()) {
                         Text(
                             text = entry.item.relativeParentPath + "/",
@@ -344,21 +546,34 @@ internal fun PreviewRow(
             if (columns.modified) {
                 Detail(DateFormatter.localDateTime(entry.item.lastModifiedMillis, settings.dateStyle), DateColumn, TextAlign.Start)
             }
+            if (actions != null) RowMenu(entry, actions, visible = hovered || actions.alwaysShowMenu)
         }
+        entry.change?.let { Note(Icons.Rounded.Event, describe(it, settings), colors.primary, noteIndent) }
         for (issue in entry.issues) {
             val blocking = issue.severity == IssueSeverity.BLOCKING
             val color = if (blocking) colors.error else LocalDiffColors.current.warningFg
-            Row(
-                modifier = Modifier.padding(start = if (settings.showIcons) ui.tile + IconGap else 0.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(if (blocking) Icons.Rounded.ErrorOutline else Icons.Rounded.WarningAmber, null, Modifier.size(14.dp), tint = color)
-                Text(issue.message, style = MaterialTheme.typography.bodySmall, color = color)
-            }
+            Note(if (blocking) Icons.Rounded.ErrorOutline else Icons.Rounded.WarningAmber, issue.message, color, noteIndent)
         }
     }
 }
+
+/** A line below the names of a row. */
+@Composable
+private fun Note(icon: ImageVector, text: String, color: Color, indent: Dp) = Row(
+    modifier = Modifier.padding(start = indent),
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(icon, null, Modifier.size(14.dp), tint = color)
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color)
+}
+
+private fun describe(change: StateChange, settings: AppSettings): String = listOfNotNull(
+    change.modifiedMillis?.let { BatchStrings.newDate(DateFormatter.localDateTime(it, settings.dateStyle)) },
+    change.createdMillis?.let { BatchStrings.newCreated(DateFormatter.localDateTime(it, settings.dateStyle)) },
+    change.readOnly?.let { "${BatchStrings.READ_ONLY}: ${if (it) BatchStrings.ON else BatchStrings.OFF}" },
+    change.hidden?.let { "${BatchStrings.HIDDEN}: ${if (it) BatchStrings.ON else BatchStrings.OFF}" },
+).joinToString(", ")
 
 @Composable
 private fun ItemIcon(item: FileItem) {
@@ -385,8 +600,13 @@ private fun Detail(text: String, width: Dp, align: TextAlign) = Text(
 )
 
 @Composable
-private fun NewName(entry: PreviewItem, settings: AppSettings, isWide: Boolean) =
-    Name(entry.newDiff, settings, isSecondary = false, isWide)
+private fun NewName(entry: PreviewItem, settings: AppSettings, isWide: Boolean) = Row(
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Box(Modifier.weight(1f, fill = false)) { Name(entry.newDiff, settings, isSecondary = false, isWide) }
+    if (entry.isManual) Icon(Icons.Rounded.Edit, BatchStrings.EDITED, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+}
 
 @Composable
 private fun Name(segments: List<DiffSegment>, settings: AppSettings, isSecondary: Boolean, isWide: Boolean) {
@@ -450,7 +670,8 @@ private fun diffText(segments: List<DiffSegment>, highlight: ChangeHighlight, co
 
 @Composable
 private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
-    if (!state.isScanning && !state.isExecuting) return
+    val isReading = state.detailsTotal > 0
+    if (!state.isScanning && !state.isExecuting && !isReading) return
     val s = LocalAppStrings.current
     val ui = LocalUi.current
     Row(
@@ -460,13 +681,17 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = if (state.isExecuting) s.executingLabel(state.executionDone, state.executionTotal)
-                else s.scanningLabel(state.scannedCount),
+                text = when {
+                    state.isExecuting -> BatchStrings.running(state.batchKind, state.executionDone, state.executionTotal)
+                    state.isScanning -> s.scanningLabel(state.scannedCount)
+                    else -> BatchStrings.readingDetails(state.detailsDone, state.detailsTotal)
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
             val bar = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
-            if (state.isExecuting) {
-                val done = state.executionDone.toFloat() / state.executionTotal.coerceAtLeast(1)
+            if (state.isExecuting || (isReading && !state.isScanning)) {
+                val done = if (state.isExecuting) state.executionDone.toFloat() / state.executionTotal.coerceAtLeast(1)
+                else state.detailsDone.toFloat() / state.detailsTotal
                 LinearProgressIndicator(progress = { done.coerceIn(0f, 1f) }, modifier = bar)
             } else {
                 LinearProgressIndicator(bar)
@@ -493,11 +718,11 @@ private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, 
                 large = true,
             )
         }
-        if (state.rulesApplied) {
+        if (state.rulesRest) {
             AppButton(s.applyAgain, controller::reapplyRules, grow, enabled = idle, large = true)
         } else {
             AppButton(
-                text = s.renameButton(state.summary.changedCount),
+                text = BatchStrings.button(state.batchKind, state.summary.changedCount),
                 onClick = controller::requestRename,
                 modifier = grow,
                 kind = ButtonKind.PRIMARY,
@@ -539,11 +764,12 @@ private fun Status(state: NameCraftUiState, controller: NameCraftController, mod
         Text(
             text = when {
                 state.rootRef == null -> ""
-                state.rulesApplied -> s.rulesAppliedHint
+                state.rulesRest -> s.rulesAppliedHint
                 blocked -> "${s.summaryConflicts(summary.blockingCount)}. ${s.blockingDisabledHint}"
                 else -> listOfNotNull(
                     s.summaryTotal(summary.totalMatched),
-                    s.willChange(summary.changedCount).takeIf { state.activeRules.isNotEmpty() },
+                    s.willChange(summary.changedCount).takeIf { state.activeRules.isNotEmpty() || summary.changedCount > 0 },
+                    BatchStrings.leftOut(summary.excludedCount).takeIf { summary.excludedCount > 0 },
                     s.warnings(summary.warningCount).takeIf { summary.warningCount > 0 },
                 ).joinToString(", ")
             },

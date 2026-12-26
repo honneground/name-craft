@@ -1,5 +1,6 @@
 package com.namecraft.model
 
+import com.namecraft.engine.DEFAULT_DATE_FORMAT
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -14,6 +15,21 @@ enum class InsertMode {
 enum class InsertPosition {
     PREFIX,
     SUFFIX,
+    AT_INDEX,
+}
+
+/** Where a numbering starts over. */
+@Serializable
+enum class NumberScope {
+    ALL,
+    EACH_FOLDER,
+}
+
+@Serializable
+enum class NumberStyle {
+    DIGITS,
+    LETTERS,
+    CAPITALS,
 }
 
 @Serializable
@@ -23,6 +39,7 @@ enum class RemoveMode {
     LAST_N,
     WORD,
     BRACKETS,
+    ALL,
 }
 
 @Serializable
@@ -89,6 +106,8 @@ data class InsertRule(
     val text: String = "",
     val mode: InsertMode = InsertMode.PREFIX,
     val index: Int = 0,
+    /** How dates in [text] are written, unless they bring their own: `{mtime:yyyyMMdd}`. */
+    val dateFormat: String = DEFAULT_DATE_FORMAT,
 ) : RenameRule
 
 @Serializable
@@ -126,6 +145,10 @@ data class NumberingRule(
     val padding: Int = 3,
     val separator: String = "_",
     val position: InsertPosition = InsertPosition.SUFFIX,
+    /** Used with [InsertPosition.AT_INDEX]. */
+    val index: Int = 0,
+    val scope: NumberScope = NumberScope.ALL,
+    val style: NumberStyle = NumberStyle.DIGITS,
 ) : RenameRule
 
 @Serializable
@@ -152,6 +175,8 @@ data class TrimCleanRule(
 
 @Serializable
 data class SimpleConfig(
+    /** Replaces the whole name when set; the rest builds on it. */
+    val newName: String = "",
     val find: String = "",
     val replace: String = "",
     val caseSensitive: Boolean = false,
@@ -162,11 +187,13 @@ data class SimpleConfig(
     val numberPadding: Int = 3,
     val numberSeparator: String = "_",
     val numberPosition: InsertPosition = InsertPosition.SUFFIX,
+    val numberPerFolder: Boolean = false,
     val caseMode: CaseMode? = null,
     val cleanSpaces: Boolean = false,
 ) {
     val isEmpty: Boolean
-        get() = find.isEmpty() &&
+        get() = newName.isEmpty() &&
+            find.isEmpty() &&
             prefix.isEmpty() &&
             suffix.isEmpty() &&
             !numberingEnabled &&
@@ -175,6 +202,10 @@ data class SimpleConfig(
 
     fun toRules(): List<RenameRule> {
         val rules = mutableListOf<RenameRule>()
+        if (newName.isNotEmpty()) {
+            rules += RemoveRule(id = "simple_clear", mode = RemoveMode.ALL)
+            rules += InsertRule(id = "simple_name", text = newName)
+        }
         if (find.isNotEmpty()) {
             rules += ReplaceRule(
                 id = "simple_replace",
@@ -220,6 +251,7 @@ data class SimpleConfig(
                 padding = numberPadding.coerceIn(1, 10),
                 separator = numberSeparator,
                 position = numberPosition,
+                scope = if (numberPerFolder) NumberScope.EACH_FOLDER else NumberScope.ALL,
             )
         }
         return rules

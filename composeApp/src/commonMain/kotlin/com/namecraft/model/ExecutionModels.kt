@@ -11,6 +11,10 @@ data class RenameMapping(
     val parentRef: String,
     val depth: Int,
     val isDirectory: Boolean,
+    /** Set when date or attributes change too, to bring them back. */
+    val before: FileState? = null,
+    /** Set when the item goes to another folder. */
+    val movedTo: String? = null,
 )
 
 @Serializable

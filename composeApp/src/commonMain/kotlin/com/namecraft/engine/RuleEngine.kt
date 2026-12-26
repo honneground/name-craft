@@ -11,6 +11,8 @@ import com.namecraft.model.InsertPosition
 import com.namecraft.model.InsertRule
 import com.namecraft.model.IssueCode
 import com.namecraft.model.IssueSeverity
+import com.namecraft.model.NumberScope
+import com.namecraft.model.NumberStyle
 import com.namecraft.model.NumberingRule
 import com.namecraft.model.RegexRule
 import com.namecraft.model.RemoveMode
@@ -21,6 +23,7 @@ import com.namecraft.model.TrimCleanRule
 import com.namecraft.model.ValidationIssue
 import com.namecraft.model.joinName
 import com.namecraft.model.splitName
+import com.namecraft.platform.currentTimeMillis
 import kotlin.math.absoluteValue
 
 data class RuleApplicationResult(
@@ -88,7 +91,8 @@ object RuleEngine {
         private val activeRules: List<RenameRule>,
         private val compiledRegexes: List<CompiledRegex?>,
     ) {
-        fun apply(item: FileItem, index: Int): RuleApplicationResult {
+        /** [index] counts the items of the batch, [folderIndex] those in the same folder. */
+        fun apply(item: FileItem, index: Int, folderIndex: Int = index): RuleApplicationResult {
             var (stem, ext) = splitName(item.name, item.isDirectory)
             var issues: MutableList<ValidationIssue>? = null
 
@@ -120,15 +124,15 @@ object RuleEngine {
                     }
 
                     is InsertRule -> {
-                        val expanded = expandTemplate(rule.text, item)
+                        val expanded = expandTemplate(rule.text, item, rule.dateFormat, index, folderIndex) { missing ->
+                            val found = issues ?: mutableListOf<ValidationIssue>().also { issues = it }
+                            found.add(ValidationIssue(IssueSeverity.WARNING, IssueCode.DETAIL_MISSING, missing))
+                        }
                         if (expanded.isNotEmpty()) {
                             stem = when (rule.mode) {
                                 InsertMode.PREFIX -> expanded + stem
                                 InsertMode.SUFFIX -> stem + expanded
-                                InsertMode.AT_INDEX -> {
-                                    val pos = safeCut(stem, rule.index.coerceIn(0, stem.length))
-                                    stem.substring(0, pos) + expanded + stem.substring(pos)
-                                }
+                                InsertMode.AT_INDEX -> insertAt(stem, rule.index, expanded)
                             }
                         }
                     }
@@ -142,11 +146,13 @@ object RuleEngine {
                     }
 
                     is NumberingRule -> {
-                        val number = rule.start.toLong() + index.toLong() * rule.step.toLong()
-                        val padded = formatNumber(number, rule.padding)
+                        val count = if (rule.scope == NumberScope.EACH_FOLDER) folderIndex else index
+                        val number = rule.start.toLong() + count.toLong() * rule.step.toLong()
+                        val padded = formatNumber(number, rule.padding, rule.style)
                         stem = when (rule.position) {
                             InsertPosition.PREFIX -> "$padded${rule.separator}$stem"
                             InsertPosition.SUFFIX -> "$stem${rule.separator}$padded"
+                            InsertPosition.AT_INDEX -> insertAt(stem, rule.index, padded)
                         }
                     }
 
@@ -191,9 +197,27 @@ object RuleEngine {
 
             return RuleApplicationResult(
                 newName = newName,
-                issues = issues ?: emptyList(),
+                // Width and height are missing together, which is one problem.
+                issues = issues?.distinct() ?: emptyList(),
             )
         }
+    }
+
+    fun formatNumber(number: Long, padding: Int, style: NumberStyle): String =
+        // There is no letter for zero and below.
+        if (style == NumberStyle.DIGITS || number < 1) formatNumber(number, padding)
+        else buildString {
+            var rest = number
+            while (rest > 0) {
+                rest--
+                append((if (style == NumberStyle.LETTERS) 'a' else 'A') + (rest % 26).toInt())
+                rest /= 26
+            }
+        }.reversed()
+
+    private fun insertAt(stem: String, index: Int, text: String): String {
+        val pos = safeCut(stem, index.coerceIn(0, stem.length))
+        return stem.substring(0, pos) + text + stem.substring(pos)
     }
 
     fun formatNumber(number: Long, padding: Int): String {
@@ -209,30 +233,73 @@ object RuleEngine {
             position
         }
 
-    fun expandTemplate(template: String, item: FileItem): String {
+    private val tokenRegex = Regex("""\{(\w+)(?::([^\{\}]*))?\}""")
+    private val detailTokens = setOf("exif_date", "width", "height", "artist", "title", "album", "track", "year")
+
+    /** Whether [rules] use anything that has to be read from inside the files. */
+    fun needsDetails(rules: List<RenameRule>): Boolean = rules.any { rule ->
+        rule.enabled && rule is InsertRule && tokenRegex.findAll(rule.text).any { it.groupValues[1] in detailTokens }
+    }
+
+    fun hasDate(template: String): Boolean =
+        tokenRegex.findAll(template).any { it.groupValues[1] in dateTokens && ':' !in it.value }
+
+    private val dateTokens = setOf("exif_date", "mtime", "ctime", "now")
+
+    /** Fills in `{tokens}`. Unknown ones stay as they are; [onMissing] hears about details a file lacks. */
+    fun expandTemplate(
+        template: String,
+        item: FileItem,
+        dateFormat: String = DEFAULT_DATE_FORMAT,
+        index: Int = 0,
+        folderIndex: Int = index,
+        onMissing: (String) -> Unit = {},
+    ): String {
         if (!template.contains('{')) return template
-        var result = template
-        if (result.contains("{parent}")) {
-            result = result.replace("{parent}", item.parentName)
+
+        fun date(match: MatchResult, millis: Long): String {
+            val pattern = match.groupValues[2].ifEmpty { dateFormat.ifBlank { DEFAULT_DATE_FORMAT } }
+            return DateFormatter.localParts(millis)?.let { DateFormatter.format(it, pattern) } ?: ""
         }
-        if (result.contains("{mtime}")) {
-            result = result.replace("{mtime}", DateFormatter.localIsoDate(item.lastModifiedMillis))
+        fun detail(value: String?, missing: String): String {
+            if (value == null) onMissing(missing)
+            // Titles like "AC/DC" would otherwise not be allowed as names.
+            return illegalCharsRegex.replace(value ?: "", "_")
         }
-        if (result.contains("{ctime}")) {
-            result = result.replace("{ctime}", DateFormatter.localIsoDate(item.createdMillis))
+        // "{n:010}" starts at 10 and has three digits.
+        fun count(match: MatchResult, index: Int): String {
+            val pattern = match.groupValues[2].ifEmpty { "1" }
+            val start = pattern.toIntOrNull() ?: return match.value
+            return formatNumber(start.toLong() + index, pattern.length)
         }
-        if (result.contains("{exif_date}")) {
-            val date = item.exifDate?.takeIf { it.isNotBlank() }
-                ?: DateFormatter.localIsoDate(item.lastModifiedMillis)
-            result = result.replace("{exif_date}", date)
+        return tokenRegex.replace(template) { match ->
+            when (match.groupValues[1]) {
+                "parent" -> item.parentName
+                "n" -> count(match, index)
+                "folder_n" -> count(match, folderIndex)
+                "name" -> splitName(item.name, item.isDirectory).first
+                "mtime" -> date(match, item.lastModifiedMillis)
+                "ctime" -> date(match, item.createdMillis)
+                "now" -> date(match, currentTimeMillis())
+                "exif_date" -> {
+                    val taken = item.exifDate?.let(DateFormatter::parse)
+                    if (taken == null) {
+                        onMissing("No date taken in this file, so its modified date is used")
+                        date(match, item.lastModifiedMillis)
+                    } else {
+                        DateFormatter.format(taken, match.groupValues[2].ifEmpty { dateFormat.ifBlank { DEFAULT_DATE_FORMAT } })
+                    }
+                }
+                "width" -> detail(item.imageWidth?.toString(), "No picture size in this file")
+                "height" -> detail(item.imageHeight?.toString(), "No picture size in this file")
+                "artist" -> detail(item.artist, "No artist in this file")
+                "title" -> detail(item.title, "No title in this file")
+                "album" -> detail(item.album, "No album in this file")
+                "track" -> detail(item.track?.toString()?.padStart(2, '0'), "No track number in this file")
+                "year" -> detail(item.year, "No year in this file")
+                else -> match.value
+            }
         }
-        if (result.contains("{width}")) {
-            result = result.replace("{width}", item.imageWidth?.toString() ?: "")
-        }
-        if (result.contains("{height}")) {
-            result = result.replace("{height}", item.imageHeight?.toString() ?: "")
-        }
-        return result
     }
 
     private fun applyReplace(
@@ -268,6 +335,8 @@ object RuleEngine {
                 val end = safeCut(input, rule.endIndex.coerceIn(start, input.length))
                 if (start == end) input else input.removeRange(start, end)
             }
+
+            RemoveMode.ALL -> ""
 
             RemoveMode.WORD -> {
                 if (rule.word.isEmpty()) input

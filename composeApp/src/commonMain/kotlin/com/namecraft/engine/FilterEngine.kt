@@ -12,6 +12,7 @@ object FilterEngine {
      * - Plain substring (case-insensitive): `vacation`
      * - Wildcard (`*` and `?`): `IMG_*.jpg`
      * - Comma-separated extensions: `.jpg, .png` or `jpg, png` when prefixed with dot
+     * - Exclusion with an exclamation mark: `!draft` or `*.jpg, !IMG_*`
      */
     fun filter(
         items: List<FileItem>,
@@ -20,7 +21,9 @@ object FilterEngine {
         query: String,
     ): List<FileItem> {
         val trimmed = query.trim()
-        val matcher = if (trimmed.isEmpty()) null else buildMatcher(trimmed)
+        val (unwanted, wanted) = trimmed.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }.partition { it.startsWith('!') }
+        val matcher = if (wanted.isEmpty()) null else buildMatcher(wanted.joinToString(","))
+        val excluding = unwanted.map { it.drop(1).trim() }.filter { it.isNotEmpty() }.map(::buildMatcher)
 
         return items.filter { item ->
             if (!includeHidden && item.isHidden) return@filter false
@@ -29,7 +32,7 @@ object FilterEngine {
                 RenameTarget.FOLDERS_ONLY -> if (!item.isDirectory) return@filter false
                 RenameTarget.BOTH -> Unit
             }
-            matcher?.invoke(item) ?: true
+            (matcher?.invoke(item) ?: true) && excluding.none { it(item) }
         }
     }
 

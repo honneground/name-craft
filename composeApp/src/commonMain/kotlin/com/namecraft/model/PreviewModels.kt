@@ -27,6 +27,7 @@ enum class IssueCode {
     NAME_TOO_LONG,
     EXTENSION_CHANGED,
     INVALID_REGEX,
+    DETAIL_MISSING,
 }
 
 data class ValidationIssue(
@@ -42,7 +43,17 @@ data class PreviewItem(
     val oldDiff: List<DiffSegment>,
     val newDiff: List<DiffSegment>,
     val issues: List<ValidationIssue>,
+    /** Unchecked by the user: shown, but not part of the batch and not numbered. */
+    val isExcluded: Boolean = false,
+    /** Typed by the user rather than made by the rules. */
+    val isManual: Boolean = false,
+    /** New date or attributes, if any. */
+    val change: StateChange? = null,
 ) {
+    /** Whether the batch does anything to this item. */
+    val isAffected: Boolean
+        get() = isChanged || change != null
+
     val hasBlockingIssue: Boolean
         get() = issues.any { it.severity == IssueSeverity.BLOCKING }
 
@@ -52,6 +63,7 @@ data class PreviewItem(
 
 data class PreviewSummary(
     val totalMatched: Int = 0,
+    val excludedCount: Int = 0,
     val changedCount: Int = 0,
     val blockingCount: Int = 0,
     val warningCount: Int = 0,

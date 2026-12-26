@@ -1,6 +1,5 @@
 package com.namecraft.engine
 
-import com.namecraft.model.ActivityLogEntry
 import com.namecraft.model.ExecutionResult
 import com.namecraft.model.LogLevel
 import com.namecraft.model.PreviewItem
@@ -58,9 +57,11 @@ object TwoPhaseRenameExecutor {
         token: String,
         nowMillis: Long,
         journal: RenameJournal = RenameJournal.None,
+        /** Needed when items also get a new date or attributes. */
+        states: FileChangeOperations? = null,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): ExecutionResult {
-        val changed = items.filter { it.isChanged && !it.hasBlockingIssue }
+        val changed = items.filter { (it.isChanged || (states != null && it.change != null)) && !it.hasBlockingIssue && !it.isExcluded }
         if (changed.isEmpty()) {
             return ExecutionResult(
                 totalAttempted = 0,
@@ -86,6 +87,7 @@ object TwoPhaseRenameExecutor {
                     parentRef = it.item.parentRef,
                     depth = it.item.depth,
                     isDirectory = it.item.isDirectory,
+                    before = if (it.change == null) null else states?.read(it.item.platformRef),
                 )
             },
         )
@@ -97,6 +99,18 @@ object TwoPhaseRenameExecutor {
         var succeeded = 0
         var failed = 0
 
+        /** Right after the item itself, while its ref is still valid. Returns whether it worked. */
+        suspend fun changeState(entry: Int, ref: String): Boolean {
+            val preview = changed[entry]
+            val change = preview.change
+            if (change == null || states == null) return true
+            val before = batch.mappings[entry].before
+            val failure = if (before == null) "it cannot be read" else states.write(ref, change.applyTo(before)).exceptionOrNull()?.message
+            if (failure == null) return true
+            logs.add(LogLevel.ERROR, preview.item.name, preview.newName, "Date and attributes not changed: $failure")
+            return false
+        }
+
         // Deepest first so renaming a parent directory never breaks child refs.
         val groups = changed.indices
             .groupBy { changed[it].item.parentRef }
@@ -104,7 +118,18 @@ object TwoPhaseRenameExecutor {
             .sortedByDescending { group -> group.maxOf { changed[it].item.depth } }
 
         for (group in groups) {
-            val moves = group.map { i ->
+            for (i in group.filterNot { changed[it].isChanged }) {
+                val item = changed[i].item
+                if (changeState(i, item.platformRef)) {
+                    succeeded++
+                    mappings += batch.mappings[i]
+                    logs.add(LogLevel.SUCCESS, item.name, item.name, "Date and attributes changed")
+                } else {
+                    failed++
+                }
+                onProgress(succeeded + failed, changed.size)
+            }
+            val moves = group.filter { changed[it].isChanged }.map { i ->
                 val preview = changed[i]
                 Move(i, preview.item.platformRef, preview.item.name, preview.newName, preview.item.isDirectory)
             }
@@ -114,6 +139,7 @@ object TwoPhaseRenameExecutor {
                         succeeded++
                         mappings += batch.mappings[move.entry].copy(newRef = outcome.ref, newName = move.toName)
                         logs.add(LogLevel.SUCCESS, move.fromName, move.toName, "Renamed successfully")
+                        changeState(move.entry, outcome.ref)
                     }
                     is Outcome.Failed -> {
                         failed++
@@ -149,6 +175,7 @@ object TwoPhaseRenameExecutor {
         token: String,
         nowMillis: Long,
         journal: RenameJournal = RenameJournal.None,
+        states: FileChangeOperations? = null,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): ExecutionResult {
         journal.begin(batch)
@@ -166,6 +193,9 @@ object TwoPhaseRenameExecutor {
         // when their parent could not be restored.
         val directoryRefs = HashMap<String, String>()
 
+        // Dates come last, because restoring a name inside a folder touches the date of the folder.
+        val withState = mutableListOf<Pair<RenameMapping, String>>()
+
         // Shallowest first so parent folders are restored before their children.
         val groups = batch.mappings.indices
             .groupBy { batch.mappings[it].depth to batch.mappings[it].parentRef }
@@ -181,7 +211,9 @@ object TwoPhaseRenameExecutor {
                     ?.let { ops.resolveChildRef(it, mapping.newName) }
                     ?: mapping.newRef
 
-                if (ops.exists(currentRef)) {
+                if (mapping.newName == mapping.oldName && mapping.before != null && ops.exists(currentRef)) {
+                    withState += mapping to currentRef
+                } else if (ops.exists(currentRef)) {
                     moves += Move(i, currentRef, mapping.newName, mapping.oldName, mapping.isDirectory)
                 } else {
                     missing += mapping
@@ -199,7 +231,7 @@ object TwoPhaseRenameExecutor {
                 val mapping = batch.mappings[move.entry]
                 when (outcome) {
                     is Outcome.Done -> {
-                        succeeded++
+                        if (mapping.before == null) succeeded++ else withState += mapping to outcome.ref
                         if (mapping.isDirectory) directoryRefs[mapping.oldRef] = outcome.ref
                         logs.add(LogLevel.SUCCESS, move.fromName, move.toName, "Restored original name")
                     }
@@ -222,6 +254,18 @@ object TwoPhaseRenameExecutor {
             }
         }
 
+        for ((mapping, ref) in withState.asReversed()) {
+            val failure = states?.write(ref, mapping.before!!)?.exceptionOrNull()
+            if (failure == null) {
+                succeeded++
+            } else {
+                failed++
+                remaining += mapping.copy(newRef = ref, newName = mapping.oldName)
+                logs.add(LogLevel.ERROR, mapping.newName, mapping.oldName, "Date and attributes not restored: ${describe(failure)}")
+            }
+            onProgress(succeeded + failed + missing.size, total)
+        }
+
         // Items below a folder that could not be restored look missing but are only unreachable.
         if (directoryFailed) remaining += missing
 
@@ -235,20 +279,7 @@ object TwoPhaseRenameExecutor {
         )
     }
 
-    private class LogCollector(private val token: String, private val nowMillis: Long) {
-        val entries = mutableListOf<ActivityLogEntry>()
-
-        fun add(level: LogLevel, source: String, target: String, message: String) {
-            entries += ActivityLogEntry(
-                id = "${token}_${entries.size}",
-                timestampMillis = nowMillis,
-                level = level,
-                sourceName = source,
-                targetName = target,
-                message = message,
-            )
-        }
-    }
+    private fun describe(error: Throwable) = error.message ?: error::class.simpleName ?: "unknown error"
 
     /** Renames the entries of one folder at a time. */
     private class Runner(
@@ -258,7 +289,7 @@ object TwoPhaseRenameExecutor {
     ) {
         private var tempSeq = 0
 
-        suspend fun run(moves: List<Move>, onOutcome: (Move, Outcome) -> Unit) {
+        suspend fun run(moves: List<Move>, onOutcome: suspend (Move, Outcome) -> Unit) {
             // Names are compared case-insensitively because Windows and macOS do.
             val holders = HashMap<String, Int>()
             for (move in moves) holders[key(move.fromName)] = (holders[key(move.fromName)] ?: 0) + 1
@@ -293,7 +324,7 @@ object TwoPhaseRenameExecutor {
             runThroughTemporaryNames(waiting.values.flatten(), onOutcome)
         }
 
-        private suspend fun runThroughTemporaryNames(moves: List<Move>, onOutcome: (Move, Outcome) -> Unit) {
+        private suspend fun runThroughTemporaryNames(moves: List<Move>, onOutcome: suspend (Move, Outcome) -> Unit) {
             class Staged(val move: Move, val tempName: String, val tempRef: String)
 
             val staged = ArrayList<Staged>(moves.size)
@@ -338,6 +369,5 @@ object TwoPhaseRenameExecutor {
         }
 
         private fun key(name: String) = name.lowercase()
-        private fun describe(error: Throwable) = error.message ?: error::class.simpleName ?: "unknown error"
     }
 }

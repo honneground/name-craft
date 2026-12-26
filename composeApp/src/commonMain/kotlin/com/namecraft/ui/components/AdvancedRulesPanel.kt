@@ -44,6 +44,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.namecraft.engine.DEFAULT_DATE_FORMAT
+import com.namecraft.engine.DateFormatter
+import com.namecraft.engine.DateParts
 import com.namecraft.engine.RuleEngine
 import com.namecraft.i18n.AppStrings
 import com.namecraft.i18n.LocalAppStrings
@@ -55,6 +58,8 @@ import com.namecraft.model.ExtensionRule
 import com.namecraft.model.InsertMode
 import com.namecraft.model.InsertPosition
 import com.namecraft.model.InsertRule
+import com.namecraft.model.NumberScope
+import com.namecraft.model.NumberStyle
 import com.namecraft.model.NumberingRule
 import com.namecraft.model.RegexRule
 import com.namecraft.model.RemoveMode
@@ -68,7 +73,26 @@ import com.namecraft.state.NameCraftUiState
 import com.namecraft.state.RuleKind
 import com.namecraft.ui.theme.LocalUi
 
-private val TEMPLATE_TOKENS = listOf("{parent}", "{mtime}", "{ctime}", "{exif_date}", "{width}x{height}")
+/** What each token is called on its button. The first ones are the most used. */
+private val TEMPLATE_TOKENS = listOf(
+    "Number" to "{n:001}",
+    "Date taken" to "{exif_date}",
+    "Modified" to "{mtime}",
+    "Folder" to "{parent}",
+    "Current name" to "{name}",
+    "Number in folder" to "{folder_n:001}",
+    "Created" to "{ctime}",
+    "Today" to "{now}",
+    "Width" to "{width}",
+    "Height" to "{height}",
+    "Artist" to "{artist}",
+    "Title" to "{title}",
+    "Album" to "{album}",
+    "Track" to "{track}",
+    "Year" to "{year}",
+)
+private const val COMMON_TOKENS = 5
+private val DATE_FORMATS = listOf("yyyy-MM-dd", "yyyyMMdd", "yyyyMMdd_HHmmss", "yyyy-MM-dd HH.mm", "yyyy")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -135,6 +159,7 @@ private fun RuleList(state: NameCraftUiState, controller: NameCraftController, m
             }
             AppButton(s.clearRules, controller::clearCurrentRules, kind = ButtonKind.PLAIN, icon = Icons.Rounded.RestartAlt)
         }
+        ExtraSteps(state, controller)
     }
 }
 
@@ -188,42 +213,38 @@ private fun PresetBar(state: NameCraftUiState, controller: NameCraftController) 
                 )
                 Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
             }
-            DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
-                CompositionLocalProvider(LocalDensity provides density) {
-                    if (state.presets.isEmpty()) {
-                        DropdownMenuItem(text = { Text(s.presetEmpty) }, onClick = {}, enabled = false)
-                    }
-                    for (preset in state.presets) {
-                        DropdownMenuItem(
-                            text = { Text(preset.name) },
-                            onClick = {
-                                choosing = false
-                                controller.loadPreset(preset.id)
-                            },
-                        )
-                    }
+            AppMenu(choosing, { choosing = false }) {
+                if (state.presets.isEmpty()) {
+                    DropdownMenuItem(text = { Text(s.presetEmpty) }, onClick = {}, enabled = false)
+                }
+                for (preset in state.presets) {
+                    DropdownMenuItem(
+                        text = { Text(preset.name) },
+                        onClick = {
+                            choosing = false
+                            controller.loadPreset(preset.id)
+                        },
+                    )
                 }
             }
         }
         IconAction(Icons.Rounded.BookmarkAdd, s.presetSave, { naming = true }, enabled = state.advancedRules.isNotEmpty())
         Box {
             IconAction(Icons.Rounded.MoreVert, s.presets, { showMore = true })
-            DropdownMenu(showMore, onDismissRequest = { showMore = false }) {
-                CompositionLocalProvider(LocalDensity provides density) {
-                    @Composable
-                    fun item(label: String, enabled: Boolean = true, action: () -> Unit) = DropdownMenuItem(
-                        text = { Text(label) },
-                        onClick = {
-                            showMore = false
-                            action()
-                        },
-                        enabled = enabled,
-                    )
-                    item(s.presetRename, active != null) { renaming = active }
-                    item(s.presetDelete, active != null) { deleting = active }
-                    item(s.presetImport) { importing = true }
-                    item(s.presetExport, state.presets.isNotEmpty()) { controller.copyText(controller.exportPresetsJson()) }
-                }
+            AppMenu(showMore, { showMore = false }) {
+                @Composable
+                fun item(label: String, enabled: Boolean = true, action: () -> Unit) = DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        showMore = false
+                        action()
+                    },
+                    enabled = enabled,
+                )
+                item(s.presetRename, active != null) { renaming = active }
+                item(s.presetDelete, active != null) { deleting = active }
+                item(s.presetImport) { importing = true }
+                item(s.presetExport, state.presets.isNotEmpty()) { controller.copyText(controller.exportPresetsJson()) }
             }
         }
     }
@@ -366,9 +387,13 @@ private fun ruleSummary(rule: RenameRule): String = when (rule) {
         RemoveMode.RANGE -> "[${rule.startIndex}..${rule.endIndex})"
         RemoveMode.WORD -> "\"${rule.word}\""
         RemoveMode.BRACKETS -> rule.bracketType.name.lowercase()
+        RemoveMode.ALL -> "everything"
     }
     is CaseRule -> rule.mode.name.lowercase()
-    is NumberingRule -> "${rule.position.name.lowercase()} ${RuleEngine.formatNumber(rule.start.toLong(), rule.padding)}"
+    is NumberingRule -> {
+        val position = if (rule.position == InsertPosition.AT_INDEX) "at ${rule.index}" else rule.position.name.lowercase()
+        "$position ${RuleEngine.formatNumber(rule.start.toLong(), rule.padding, rule.style)}"
+    }
     is ExtensionRule -> if (rule.mode == ExtensionMode.REPLACE) ".${rule.replacement}" else rule.mode.name.lowercase()
     is TrimCleanRule -> buildList {
         if (rule.trimWhitespace) add("trim")
@@ -453,6 +478,7 @@ private fun RegexRuleEditor(rule: RegexRule, onUpdate: (RenameRule) -> Unit) {
 @Composable
 private fun InsertRuleEditor(rule: InsertRule, onUpdate: (RenameRule) -> Unit) {
     val s = LocalAppStrings.current
+    var showAll by remember { mutableStateOf(false) }
     AppTextField(
         value = rule.text,
         onValueChange = { onUpdate(rule.copy(text = it)) },
@@ -465,17 +491,25 @@ private fun InsertRuleEditor(rule: InsertRule, onUpdate: (RenameRule) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        for (token in TEMPLATE_TOKENS) {
-            Text(
-                text = token,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .clickable(role = Role.Button) { onUpdate(rule.copy(text = rule.text + token)) }
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            )
+        for ((label, token) in if (showAll) TEMPLATE_TOKENS else TEMPLATE_TOKENS.take(COMMON_TOKENS)) {
+            Chip(label) { onUpdate(rule.copy(text = rule.text + token)) }
+        }
+        if (!showAll) Chip(s.moreTokens) { showAll = true }
+    }
+    if (RuleEngine.hasDate(rule.text)) {
+        AppTextField(
+            value = rule.dateFormat,
+            onValueChange = { onUpdate(rule.copy(dateFormat = it)) },
+            label = s.dateFormat,
+            placeholder = DEFAULT_DATE_FORMAT,
+            fontFamily = FontFamily.Monospace,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val example = DateParts(2026, 7, 4, 10, 15, 30)
+            for (format in DATE_FORMATS) Chip(DateFormatter.format(example, format)) { onUpdate(rule.copy(dateFormat = format)) }
         }
     }
     Row(
@@ -508,6 +542,19 @@ private fun InsertRuleEditor(rule: InsertRule, onUpdate: (RenameRule) -> Unit) {
     }
 }
 
+/** A small button that fills something in. */
+@Composable
+private fun Chip(label: String, onClick: () -> Unit) = Text(
+    text = label,
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSecondaryContainer,
+    modifier = Modifier
+        .clip(CircleShape)
+        .background(MaterialTheme.colorScheme.secondaryContainer)
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 9.dp, vertical = 4.dp),
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RemoveRuleEditor(rule: RemoveRule, onUpdate: (RenameRule) -> Unit) {
@@ -522,11 +569,13 @@ private fun RemoveRuleEditor(rule: RemoveRule, onUpdate: (RenameRule) -> Unit) {
             RemoveMode.RANGE to s.removeRange,
             RemoveMode.WORD to s.removeWord,
             RemoveMode.BRACKETS to s.removeBrackets,
+            RemoveMode.ALL to s.removeEverything,
         ).forEach { (mode, label) ->
             Choice(label, selected = rule.mode == mode) { onUpdate(rule.copy(mode = mode)) }
         }
     }
     when (rule.mode) {
+        RemoveMode.ALL -> Unit
         RemoveMode.FIRST_N, RemoveMode.LAST_N -> {
             IntField(
                 value = rule.count,
@@ -648,13 +697,46 @@ private fun NumberingRuleEditor(rule: NumberingRule, onUpdate: (RenameRule) -> U
             modifier = Modifier.width(88.dp),
         )
         Segmented(
-            options = listOf(InsertPosition.PREFIX, InsertPosition.SUFFIX),
+            options = InsertPosition.entries,
             selected = rule.position,
             onSelect = { onUpdate(rule.copy(position = it)) },
-            labelOf = { if (it == InsertPosition.PREFIX) s.positionPrefix else s.positionSuffix },
+            labelOf = {
+                when (it) {
+                    InsertPosition.PREFIX -> s.positionPrefix
+                    InsertPosition.SUFFIX -> s.positionSuffix
+                    InsertPosition.AT_INDEX -> s.insertAtIndex
+                }
+            },
             modifier = Modifier.weight(1f),
         )
+        if (rule.position == InsertPosition.AT_INDEX) {
+            IntField(
+                value = rule.index,
+                onValueChange = { onUpdate(rule.copy(index = it)) },
+                range = 0..255,
+                placeholder = s.insertIndex,
+                modifier = Modifier.width(56.dp),
+            )
+        }
     }
+    Segmented(
+        options = NumberStyle.entries,
+        selected = rule.style,
+        onSelect = { onUpdate(rule.copy(style = it)) },
+        labelOf = {
+            when (it) {
+                NumberStyle.DIGITS -> "1, 2, 3"
+                NumberStyle.LETTERS -> "a, b, c"
+                NumberStyle.CAPITALS -> "A, B, C"
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    CheckOption(
+        label = s.numberPerFolder,
+        checked = rule.scope == NumberScope.EACH_FOLDER,
+        onCheckedChange = { onUpdate(rule.copy(scope = if (it) NumberScope.EACH_FOLDER else NumberScope.ALL)) },
+    )
 }
 
 @Composable

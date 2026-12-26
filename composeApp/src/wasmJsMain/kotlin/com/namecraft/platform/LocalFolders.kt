@@ -2,8 +2,14 @@
 
 package com.namecraft.platform
 
+import com.namecraft.engine.ByteSource
+import com.namecraft.engine.DetailsReader
 import com.namecraft.engine.RenameOperations
+import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
+import kotlin.js.JsAny
+import kotlin.js.JsString
+import kotlin.js.Promise
 import kotlinx.coroutines.await
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -12,9 +18,6 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
-import kotlin.js.JsAny
-import kotlin.js.JsString
-import kotlin.js.Promise
 
 /** Chromium can rename files in a folder the user picked; Firefox and Safari cannot open one. */
 @JsFun("() => 'showDirectoryPicker' in window && 'move' in (window.FileSystemFileHandle || {prototype: {}}).prototype")
@@ -52,6 +55,20 @@ private external fun jsList(dir: JsAny): Promise<JsString>
 
 @JsFun("(dir, name) => dir.getDirectoryHandle(name)")
 private external fun jsSubfolder(dir: JsAny, name: String): Promise<JsAny>
+
+@JsFun("(dir, name) => dir.getFileHandle(name).then((handle) => handle.getFile())")
+private external fun jsFile(dir: JsAny, name: String): Promise<JsAny>
+
+/** One character per byte, which crosses over to Wasm in one go. */
+@JsFun(
+    """async (file, offset, length) => {
+        const bytes = new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
+        let text = '';
+        for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+        return text;
+    }""",
+)
+private external fun jsRead(file: JsAny, offset: Double, length: Int): Promise<JsString>
 
 /** Anything but "not found" counts as taken, for example a folder with that name. */
 @JsFun(
@@ -153,6 +170,19 @@ internal class LocalFolders : RenameOperations {
             onProgress(items.size)
         }
         return items
+    }
+
+    suspend fun readDetails(item: FileItem): FileDetails? {
+        val folder = folders[item.parentRef] ?: return null
+        val file = jsFile(folder, item.name).await<JsAny>()
+        val source = object : ByteSource {
+            override val size = item.sizeBytes
+            override suspend fun read(offset: Long, length: Int): ByteArray {
+                val text = jsRead(file, offset.toDouble(), length).await<JsString>().toString()
+                return ByteArray(text.length) { text[it].code.toByte() }
+            }
+        }
+        return DetailsReader.read(source, ::utcOffsetMillis)
     }
 
     override suspend fun rename(itemRef: String, newName: String): Result<String> = try {

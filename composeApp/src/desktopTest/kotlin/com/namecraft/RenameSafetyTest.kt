@@ -10,7 +10,7 @@ import com.namecraft.model.PreviewItem
 import com.namecraft.model.UndoBatch
 import com.namecraft.platform.AppendLog
 import com.namecraft.platform.DesktopFileSystem
-import com.namecraft.platform.DesktopMetadataExtractor
+import com.namecraft.engine.DetailsReader
 import com.namecraft.platform.DesktopRenameOperations
 import com.namecraft.platform.DesktopStorage
 import com.namecraft.platform.LogBusyException
@@ -253,8 +253,8 @@ class RenameSafetyTest {
 
     @Test
     fun unsetCameraClocksAreNotDates() {
-        assertEquals("2026-07-04", DesktopMetadataExtractor.normalizeDate("2026:07:04 10:15:00"))
-        assertNull(DesktopMetadataExtractor.normalizeDate("0000:00:00 00:00:00"))
-        assertNull(DesktopMetadataExtractor.normalizeDate("    :  :     :  :  "))
+        assertEquals("2026-07-04T10:15:00", DetailsReader.normalizeDate("2026:07:04 10:15:00"))
+        assertNull(DetailsReader.normalizeDate("0000:00:00 00:00:00"))
+        assertNull(DetailsReader.normalizeDate("    :  :     :  :  "))
     }
 }

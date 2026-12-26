@@ -22,7 +22,7 @@ enum class SizeFormat { AUTO, KILOBYTES, BYTES }
 
 enum class DateStyle { ISO, DAY_FIRST, MONTH_FIRST }
 
-enum class SortKey { NAME, MODIFIED, SIZE, TYPE }
+enum class SortKey { NAME, MODIFIED, CREATED, TAKEN, SIZE, TYPE }
 
 /** What to do when a new name already exists in the folder. Overwriting is never an option. */
 enum class TakenNamePolicy { BLOCK, ADD_NUMBER }
@@ -75,6 +75,10 @@ data class AppSettings(
     val confirmRename: Boolean = false,
     val showResultMessage: Boolean = true,
     val undoLimit: Int = 20,
+
+    // Advanced features, which go beyond names and stay out of the way until asked for
+    val allowTransfer: Boolean = false,
+    val allowFileChanges: Boolean = false,
 
     // Startup and window
     val reopenLastFolder: Boolean = false,

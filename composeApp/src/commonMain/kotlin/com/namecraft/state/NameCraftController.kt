@@ -1,23 +1,33 @@
 package com.namecraft.state
 
 import com.namecraft.engine.DateFormatter
+import com.namecraft.engine.DetailsReader
 import com.namecraft.engine.JournalRecovery
 import com.namecraft.engine.LogRenameJournal
+import com.namecraft.engine.NameList
+import com.namecraft.engine.NameListMatch
 import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.PreviewPipeline
 import com.namecraft.engine.RefRemapper
 import com.namecraft.engine.RenameJournal
+import com.namecraft.engine.RuleEngine
+import com.namecraft.engine.TransferExecutor
 import com.namecraft.engine.TwoPhaseRenameExecutor
+import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.EnglishStrings
 import com.namecraft.model.ActivityLogEntry
 import com.namecraft.model.AppSettings
 import com.namecraft.model.CaseRule
+import com.namecraft.model.Destination
 import com.namecraft.model.EditorMode
 import com.namecraft.model.ExecutionResult
 import com.namecraft.model.ExtensionRule
+import com.namecraft.model.FileChanges
+import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
 import com.namecraft.model.InsertRule
 import com.namecraft.model.LogLevel
+import com.namecraft.model.NumberScope
 import com.namecraft.model.NumberingRule
 import com.namecraft.model.PresetBundle
 import com.namecraft.model.PreviewItem
@@ -33,9 +43,13 @@ import com.namecraft.model.SimpleConfig
 import com.namecraft.model.SortKey
 import com.namecraft.model.TakenNamePolicy
 import com.namecraft.model.ThemeMode
+import com.namecraft.model.TimeSource
+import com.namecraft.model.Transfer
+import com.namecraft.model.TransferMode
 import com.namecraft.model.TrimCleanRule
 import com.namecraft.model.UiDensity
 import com.namecraft.model.UndoBatch
+import com.namecraft.model.with
 import com.namecraft.model.withCollapsed
 import com.namecraft.model.withEnabled
 import com.namecraft.model.withId
@@ -53,6 +67,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,6 +107,14 @@ data class NameCraftUiState(
     val occupiedNames: Map<String, Set<String>> = emptyMap(),
     val sourceNote: String? = null,
     val canRenameFolders: Boolean = true,
+    /** Ids of items the user unchecked. */
+    val excluded: Set<String> = emptySet(),
+    /** Names typed by the user, by item id. They win over the rules. */
+    val manualNames: Map<String, String> = emptyMap(),
+    /** Item ids in the order the user dragged them into; null while the list sorts itself. */
+    val manualOrder: List<String>? = null,
+    val transfer: Transfer = Transfer(),
+    val fileChanges: FileChanges = FileChanges(),
     val settings: AppSettings = AppSettings(),
     val filterQuery: String = "",
     val target: RenameTarget = RenameTarget.FILES_ONLY,
@@ -112,6 +137,9 @@ data class NameCraftUiState(
     val issuesOnly: Boolean = false,
     val isScanning: Boolean = false,
     val scannedCount: Int = 0,
+    /** Files whose photo or music details are being read for the preview. */
+    val detailsDone: Int = 0,
+    val detailsTotal: Int = 0,
     val isExecuting: Boolean = false,
     val executionDone: Int = 0,
     val executionTotal: Int = 0,
@@ -129,7 +157,15 @@ data class NameCraftUiState(
     val changedOnly: Boolean get() = settings.changedOnly
 
     /** What is really renamed; [target] keeps the choice for the next folder. */
-    val activeTarget: RenameTarget get() = if (canRenameFolders) target else RenameTarget.FILES_ONLY
+    val activeTarget: RenameTarget
+        get() = if (canRenameFolders && activeTransfer == null) target else RenameTarget.FILES_ONLY
+
+    /** Where the items go, when they do. */
+    val activeTransfer: Destination?
+        get() = transfer.destination?.takeIf { settings.allowTransfer && transfer.mode != TransferMode.NONE }
+
+    val activeFileChanges: FileChanges
+        get() = if (settings.allowFileChanges) fileChanges else FileChanges()
 
     val activeRules: List<RenameRule>
         get() = when (editorMode) {
@@ -141,22 +177,36 @@ data class NameCraftUiState(
         when {
             issuesOnly && (summary.blockingCount > 0 || summary.warningCount > 0) ->
                 previewItems.filter { it.issues.isNotEmpty() }
-            changedOnly && !rulesApplied -> previewItems.filter { it.isChanged || it.hasBlockingIssue }
-            settings.groupChanged && !rulesApplied ->
-                previewItems.partition { it.isChanged || it.hasBlockingIssue }.let { (changed, rest) -> changed + rest }
+            // Unchecked items stay in sight, so that they can be checked again.
+            changedOnly && !rulesRest -> previewItems.filter { it.isAffected || it.hasBlockingIssue || it.isExcluded }
+            settings.groupChanged && !rulesRest && manualOrder == null ->
+                previewItems.partition { it.isAffected || it.hasBlockingIssue }.let { (changed, rest) -> changed + rest }
             else -> previewItems
         }
     }
+
+    /** True while there is nothing to do, because the rules have run and no name was typed since. */
+    val rulesRest: Boolean get() = rulesApplied && manualNames.isEmpty()
 
     fun withOutdatedPreview() = copy(isPreviewStale = true, previewRequest = previewRequest + 1)
 
     val canExecute: Boolean
         get() = !isScanning &&
             !isExecuting &&
-            !rulesApplied &&
+            !rulesRest &&
             summary.changedCount > 0 &&
             summary.blockingCount == 0
 }
+
+/** What the main button does. */
+enum class BatchKind { RENAME, COPY, MOVE, CHANGE }
+
+val NameCraftUiState.batchKind: BatchKind
+    get() = when {
+        activeTransfer != null -> if (transfer.mode == TransferMode.COPY) BatchKind.COPY else BatchKind.MOVE
+        previewItems.none { it.isChanged } && previewItems.any { it.change != null } -> BatchKind.CHANGE
+        else -> BatchKind.RENAME
+    }
 
 class NameCraftController(
     private val scope: CoroutineScope,
@@ -262,11 +312,12 @@ class NameCraftController(
         val reordered = sortFields(after) != sortFields(before)
         if (reordered) {
             _state.update {
-                it.copy(allItems = it.allItems.sortedWith(NaturalOrder.fileItems(after))).withOutdatedPreview()
+                it.copy(allItems = it.allItems.sortedWith(NaturalOrder.fileItems(after)), manualOrder = null).withOutdatedPreview()
             }
         }
         val namesAffected = after.takenNames != before.takenNames || after.copySuffix != before.copySuffix ||
-            after.includeHidden != before.includeHidden
+            after.includeHidden != before.includeHidden || after.allowTransfer != before.allowTransfer ||
+            after.allowFileChanges != before.allowFileChanges
         if (reordered || namesAffected) schedulePreview(immediate = true)
     }
 
@@ -289,8 +340,118 @@ class NameCraftController(
     }
 
     /** Sorts by [key], or flips the direction when it already is the sort column. */
-    fun sortBy(key: SortKey) = updateSettings {
-        if (it.sortKey == key) it.copy(sortDescending = !it.sortDescending) else it.copy(sortKey = key, sortDescending = false)
+    fun sortBy(key: SortKey) {
+        val current = _state.value
+        if (current.manualOrder != null && current.settings.sortKey == key) setManualOrder(false)
+        else updateSettings {
+            if (it.sortKey == key) it.copy(sortDescending = !it.sortDescending) else it.copy(sortKey = key, sortDescending = false)
+        }
+    }
+
+    /** Lets the user drag items into place, starting from the order on screen. */
+    fun setManualOrder(enabled: Boolean) {
+        _state.update { state ->
+            if (enabled) state.copy(manualOrder = state.allItems.map { it.id })
+            else state.copy(manualOrder = null, allItems = state.allItems.sortedWith(NaturalOrder.fileItems(state.settings)))
+        }
+        schedulePreview(immediate = true)
+    }
+
+    /** Puts the item [id] in the place of the item [targetId]. */
+    fun moveItem(id: String, targetId: String) {
+        if (_state.value.isExecuting) return
+        _state.update { state ->
+            val items = state.allItems.moved(id, targetId) { it.id } ?: return@update state
+            state.copy(
+                allItems = items,
+                // Moves on screen at once; the new numbers follow a moment later.
+                previewItems = state.previewItems.moved(id, targetId) { it.item.id } ?: state.previewItems,
+                manualOrder = items.map { it.id },
+            ).withOutdatedPreview()
+        }
+        schedulePreview()
+    }
+
+    private fun <T> List<T>.moved(id: String, targetId: String, idOf: (T) -> String): List<T>? {
+        val from = indexOfFirst { idOf(it) == id }
+        val to = indexOfFirst { idOf(it) == targetId }
+        if (from < 0 || to < 0 || from == to) return null
+        return toMutableList().apply { add(to, removeAt(from)) }
+    }
+
+    fun setIncluded(id: String, included: Boolean) {
+        _state.update { it.copy(excluded = if (included) it.excluded - id else it.excluded + id) }
+        schedulePreview(immediate = true)
+    }
+
+    /** Checks or unchecks everything the filter shows. */
+    fun setAllIncluded(included: Boolean) {
+        _state.update { state ->
+            val shown = state.previewItems.map { it.item.id }.toSet()
+            state.copy(excluded = if (included) state.excluded - shown else state.excluded + shown)
+        }
+        schedulePreview(immediate = true)
+    }
+
+    /** Gives one item a name of its own; null hands it back to the rules. */
+    fun setManualName(id: String, name: String?) {
+        _state.update {
+            it.copy(
+                manualNames = if (name.isNullOrBlank()) it.manualNames - id else it.manualNames + (id to name.trim()),
+                excluded = it.excluded - id,
+            )
+        }
+        schedulePreview(immediate = true)
+    }
+
+    fun clearManualNames() {
+        _state.update { it.copy(manualNames = emptyMap()) }
+        schedulePreview(immediate = true)
+    }
+
+    private fun NameCraftUiState.listedItems() = previewItems.filterNot { it.isExcluded }.map { it.item }
+
+    /** What [text] would do, for a look before it is applied. */
+    fun matchNameList(text: String, keepExtensions: Boolean): NameListMatch =
+        NameList.match(text, _state.value.listedItems(), keepExtensions)
+
+    fun applyNameList(match: NameListMatch) {
+        _state.update { it.copy(manualNames = it.manualNames + match.names) }
+        schedulePreview(immediate = true)
+    }
+
+    fun copyCurrentNames() = copyText(_state.value.listedItems().joinToString("\n") { it.name })
+
+    fun setTransferMode(mode: TransferMode) {
+        _state.update { it.copy(transfer = it.transfer.copy(mode = mode), rulesApplied = false) }
+        if (mode != TransferMode.NONE && _state.value.transfer.destination == null) pickDestination()
+        schedulePreview(immediate = true)
+    }
+
+    fun pickDestination() {
+        val changes = fileSystem.fileChanges ?: return
+        scope.launch {
+            try {
+                val picked = changes.pickDestination()
+                _state.update {
+                    when {
+                        picked != null -> it.copy(transfer = it.transfer.copy(destination = picked), rulesApplied = false)
+                        it.transfer.destination == null -> it.copy(transfer = Transfer())
+                        else -> it
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                showBanner(e.message ?: "The folder cannot be used")
+            }
+            schedulePreview(immediate = true)
+        }
+    }
+
+    fun updateFileChanges(transform: (FileChanges) -> FileChanges) {
+        _state.update { it.copy(fileChanges = transform(it.fileChanges), rulesApplied = false) }
+        schedulePreview()
     }
 
     private fun readSession(): SavedSession? =
@@ -402,6 +563,9 @@ class NameCraftController(
 
     private fun applySource(source: PickedSource) {
         subfoldersBeforeRescan = null
+        // The same folder again, only with or without its subfolders, keeps what was done to its items.
+        val isSame = source.rootRef == _state.value.rootRef && source.selectionRefs == _state.value.selectionRefs
+        if (!isSame) _state.update { it.copy(excluded = emptySet(), manualNames = emptyMap(), manualOrder = null) }
         val items = source.items.arranged()
         _state.update {
             it.copy(
@@ -423,8 +587,12 @@ class NameCraftController(
         persistSession()
     }
 
-    private fun List<FileItem>.arranged(): List<FileItem> =
-        distinctBy { it.id }.sortedWith(NaturalOrder.fileItems(_state.value.settings))
+    private fun List<FileItem>.arranged(): List<FileItem> {
+        val state = _state.value
+        val sorted = distinctBy { it.id }.sortedWith(NaturalOrder.fileItems(state.settings))
+        val places = state.manualOrder?.withIndex()?.associate { it.value to it.index } ?: return sorted
+        return sorted.sortedBy { places[it.id] ?: Int.MAX_VALUE }
+    }
 
     fun cancelScan() {
         scanJob?.cancel()
@@ -705,29 +873,53 @@ class NameCraftController(
             showBanner(currentStrings().previewUpdating)
             return
         }
+        val changes = fileSystem.fileChanges
+        val destination = snapshot.activeTransfer
+        val copies = destination != null && snapshot.transfer.mode == TransferMode.COPY
         launchBatch(total = snapshot.summary.changedCount, fallbackError = "Execution error") { journal, onProgress ->
-            val result = TwoPhaseRenameExecutor.execute(
-                items = snapshot.previewItems,
-                ops = fileSystem.renameOperations,
-                rootLabel = snapshot.rootLabel ?: "",
-                token = newToken(),
-                nowMillis = currentTimeMillis(),
-                journal = journal,
-                onProgress = onProgress,
-            )
+            val result = if (destination != null && changes != null) {
+                TransferExecutor.execute(
+                    items = snapshot.previewItems,
+                    destination = destination,
+                    keepOriginals = copies,
+                    ops = changes,
+                    rootLabel = snapshot.rootLabel ?: "",
+                    token = newToken(),
+                    nowMillis = currentTimeMillis(),
+                    journal = journal,
+                    onProgress = onProgress,
+                )
+            } else {
+                TwoPhaseRenameExecutor.execute(
+                    items = snapshot.previewItems,
+                    ops = fileSystem.renameOperations,
+                    rootLabel = snapshot.rootLabel ?: "",
+                    token = newToken(),
+                    nowMillis = currentTimeMillis(),
+                    journal = journal,
+                    states = changes.takeIf { snapshot.settings.allowFileChanges },
+                    onProgress = onProgress,
+                )
+            }
             val done = result.undoBatch
+            if (copies && result.succeeded > 0) {
+                _state.update { it.copy(rulesApplied = true, manualNames = emptyMap()).afterNumbering(snapshot) }
+            }
             if (done != null) {
                 _state.update { state ->
                     state.copy(
                         undoStack = (listOf(done) + state.undoStack).take(state.settings.undoLimit),
                         selectionRefs = state.selectionRefs?.let { RefRemapper.forward(it, done.mappings) },
+                        excluded = RefRemapper.forward(state.excluded.toList(), done.mappings).toSet(),
+                        manualOrder = state.manualOrder?.let { RefRemapper.forward(it, done.mappings) },
+                        manualNames = emptyMap(),
                         rulesApplied = true,
-                    ).let { if (it.settings.continueNumbering) it.withNumberingAfter(snapshot.previewItems.size) else it }
+                    ).afterNumbering(snapshot)
                 }
             }
             recordResult(
                 result = result,
-                message = currentStrings().executionDone(result.succeeded, result.failed, result.skipped),
+                message = BatchStrings.done(snapshot.batchKind, result.succeeded, result.failed),
                 offersUndo = done != null,
                 quiet = !snapshot.settings.showResultMessage && result.failed == 0,
             )
@@ -739,22 +931,39 @@ class NameCraftController(
         val batch = snapshot.undoStack.firstOrNull() ?: return
         if (snapshot.isScanning) return
         launchBatch(total = batch.mappings.size, fallbackError = "Undo failed") { journal, onProgress ->
-            val result = TwoPhaseRenameExecutor.undo(
-                batch = batch,
-                ops = fileSystem.renameOperations,
-                token = newToken(),
-                nowMillis = currentTimeMillis(),
-                journal = journal,
-                onProgress = onProgress,
-            )
+            val changes = fileSystem.fileChanges
+            val result = if (changes != null && batch.mappings.any { it.movedTo != null }) {
+                TransferExecutor.undo(
+                    batch = batch,
+                    ops = changes,
+                    exists = fileSystem.renameOperations::exists,
+                    token = newToken(),
+                    nowMillis = currentTimeMillis(),
+                    journal = journal,
+                    onProgress = onProgress,
+                )
+            } else {
+                TwoPhaseRenameExecutor.undo(
+                    batch = batch,
+                    ops = fileSystem.renameOperations,
+                    token = newToken(),
+                    nowMillis = currentTimeMillis(),
+                    journal = journal,
+                    states = changes,
+                    onProgress = onProgress,
+                )
+            }
             val remaining = result.undoBatch
+            fun restored(refs: List<String>): List<String> {
+                val original = RefRemapper.backward(refs, batch.mappings)
+                return if (remaining == null) original else RefRemapper.forward(original, remaining.mappings)
+            }
             _state.update { state ->
                 state.copy(
                     undoStack = state.undoStack.mapNotNull { if (it.id == batch.id) remaining else it },
-                    selectionRefs = state.selectionRefs?.let { refs ->
-                        val original = RefRemapper.backward(refs, batch.mappings)
-                        if (remaining == null) original else RefRemapper.forward(original, remaining.mappings)
-                    },
+                    selectionRefs = state.selectionRefs?.let(::restored),
+                    excluded = restored(state.excluded.toList()).toSet(),
+                    manualOrder = state.manualOrder?.let(::restored),
                     rulesApplied = false,
                 )
             }
@@ -769,17 +978,20 @@ class NameCraftController(
 
     private fun newToken() = "${currentTimeMillis()}_${ruleIdCounter++}"
 
+    private fun NameCraftUiState.afterNumbering(before: NameCraftUiState): NameCraftUiState =
+        if (settings.continueNumbering) withNumberingAfter(before.previewItems.count { !it.isExcluded }) else this
+
     /** Moves every active numbering on by [count] items, so the next batch carries on from there. */
     private fun NameCraftUiState.withNumberingAfter(count: Int): NameCraftUiState {
         fun next(start: Int, step: Int) =
             (start.toLong() + step.toLong() * count).coerceIn(-999_999_999L, 999_999_999L).toInt()
         return when (editorMode) {
             EditorMode.SIMPLE ->
-                if (!simpleConfig.numberingEnabled) this
+                if (!simpleConfig.numberingEnabled || simpleConfig.numberPerFolder) this
                 else copy(simpleConfig = simpleConfig.copy(numberStart = next(simpleConfig.numberStart, 1)))
             EditorMode.ADVANCED -> copy(
                 advancedRules = advancedRules.map {
-                    if (it is NumberingRule && it.enabled) it.copy(start = next(it.start, it.step)) else it
+                    if (it is NumberingRule && it.enabled && it.scope == NumberScope.ALL) it.copy(start = next(it.start, it.step)) else it
                 },
             )
         }
@@ -836,9 +1048,12 @@ class NameCraftController(
 
             try {
                 val source = rescanCurrentSource()
+                val taken = _state.value.transfer.destination?.let { fileSystem.fileChanges?.namesIn(it.ref) }
                 _state.update {
                     it.copy(
                         isExecuting = false,
+                        transfer = if (taken == null) it.transfer
+                        else it.transfer.copy(destination = it.transfer.destination?.copy(takenNames = taken)),
                         allItems = source?.items?.arranged() ?: it.allItems,
                         occupiedNames = source?.occupiedNames ?: it.occupiedNames,
                     ).withOutdatedPreview()
@@ -848,7 +1063,10 @@ class NameCraftController(
                 showBanner(e.message ?: "Rescan failed", offersUndo = _state.value.bannerOffersUndo)
             }
             // Back to the UI scope, which owns the preview job.
-            scope.launch { schedulePreview(immediate = true) }
+            scope.launch {
+                details.clear()
+                schedulePreview(immediate = true)
+            }
         }
     }
 
@@ -883,6 +1101,54 @@ class NameCraftController(
         }
     }
 
+    /** Details read so far, so that an interrupted preview does not start over. Used on the UI scope only. */
+    private val details = HashMap<String, FileDetails?>()
+
+    /**
+     * The items of [snap], with what is written inside the files when a rule, the order or a new
+     * date needs it. Reading takes a while, so nothing else ever asks for it.
+     */
+    private suspend fun withDetails(snap: NameCraftUiState): List<FileItem> {
+        val needed = snap.settings.sortKey == SortKey.TAKEN ||
+            snap.activeFileChanges.time == TimeSource.TAKEN ||
+            RuleEngine.needsDetails(snap.activeRules)
+        if (!needed) return snap.allItems
+        fun key(item: FileItem) = "${item.id}|${item.sizeBytes}|${item.lastModifiedMillis}"
+        val unread = snap.allItems.filter { !it.hasDetails && !it.isDirectory && DetailsReader.canRead(it.name) }
+        if (unread.isEmpty()) return snap.allItems
+        try {
+            for (part in unread.filter { key(it) !in details }.chunked(DETAILS_AT_ONCE)) {
+                _state.update { it.copy(detailsDone = details.size, detailsTotal = unread.size) }
+                val found = coroutineScope {
+                    part.map { item ->
+                        async(Dispatchers.Default) {
+                            try {
+                                fileSystem.readDetails(item)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {
+                                // Locked, gone or damaged: the preview then says what is missing.
+                                null
+                            }
+                        }
+                    }.awaitAll()
+                }
+                part.forEachIndexed { i, item -> details[key(item)] = found[i] }
+            }
+        } finally {
+            _state.update { it.copy(detailsDone = 0, detailsTotal = 0) }
+        }
+        var items = snap.allItems.map { item ->
+            if (item.hasDetails || key(item) !in details) item
+            else details[key(item)]?.let(item::with) ?: item.copy(hasDetails = true)
+        }
+        if (snap.settings.sortKey == SortKey.TAKEN && snap.manualOrder == null) {
+            items = items.sortedWith(NaturalOrder.fileItems(snap.settings))
+        }
+        _state.update { if (it.allItems === snap.allItems) it.copy(allItems = items) else it }
+        return items
+    }
+
     private fun schedulePreview(immediate: Boolean = false) {
         previewJob?.cancel()
         _state.update { it.withOutdatedPreview() }
@@ -892,15 +1158,20 @@ class NameCraftController(
                 delay(PREVIEW_DEBOUNCE_MS)
             }
             val snap = _state.value
+            val items = withDetails(snap)
             val output = withContext(Dispatchers.Default) {
                 PreviewPipeline.compute(
-                    allItems = snap.allItems,
+                    allItems = items,
                     rules = if (snap.rulesApplied) emptyList() else snap.activeRules,
                     includeHidden = snap.includeHidden,
                     target = snap.activeTarget,
                     filterQuery = snap.filterQuery,
                     occupiedNames = snap.occupiedNames,
                     copySuffix = snap.settings.copySuffix.takeIf { snap.settings.takenNames == TakenNamePolicy.ADD_NUMBER },
+                    excluded = snap.excluded,
+                    manualNames = snap.manualNames,
+                    destination = snap.activeTransfer.takeIf { !snap.rulesApplied },
+                    changes = if (snap.rulesApplied) FileChanges() else snap.activeFileChanges,
                     checkCancelled = { ensureActive() },
                 )
             }
@@ -924,6 +1195,7 @@ class NameCraftController(
         private const val KEY_UNDO = "undo_history"
         private const val KEY_JOURNAL = "rename_journal"
         private const val MAX_LOG_ENTRIES = 5_000
+        private const val DETAILS_AT_ONCE = 16
         private const val PREVIEW_DEBOUNCE_MS = 45L
         private const val SESSION_DEBOUNCE_MS = 400L
     }

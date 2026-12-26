@@ -1,14 +1,14 @@
 package com.namecraft.platform
 
+import com.namecraft.engine.DetailsReader
+import com.namecraft.engine.FileChangeOperations
 import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
+import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.swing.Swing
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.file.AccessDeniedException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileSystemException
@@ -20,9 +20,44 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import javax.swing.JFileChooser
-import javax.swing.SwingUtilities
 import javax.swing.UIManager
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+
+/**
+ * Never uses ATOMIC_MOVE on a different entry: it silently replaces an existing target on
+ * every platform, which would destroy the user's file.
+ */
+internal fun moveWithoutReplacing(source: Path, target: Path) {
+    val sourceName = source.fileName.toString()
+    val targetName = target.fileName.toString()
+    val isCaseOnly = sourceName != targetName && sourceName.equals(targetName, ignoreCase = true)
+    if (isCaseOnly && Files.exists(target, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(source, target)) {
+        // Files.move treats this as "nothing to do" on case-insensitive filesystems.
+        Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
+        return
+    }
+    if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw FileAlreadyExistsException(target.toString())
+    Files.move(source, target)
+}
+
+internal fun describeFileError(error: Throwable, newName: String): String = when (error) {
+    is FileAlreadyExistsException -> "'$newName' already exists"
+    is NoSuchFileException -> "the item no longer exists"
+    is AccessDeniedException -> "access denied, or the item is open in another program"
+    is FileSystemException -> error.reason?.trim() ?: "the system refused the rename"
+    else -> error.message ?: error::class.simpleName ?: "unknown error"
+}
+
+/** The entry [name] in [folder]; refuses anything that would lead elsewhere. */
+internal fun plainChild(folder: Path, name: String): Path {
+    val target = folder.resolve(name)
+    require(target.fileName?.toString() == name && target.normalize() == target) { "'$name' is not a plain file name" }
+    return target
+}
 
 class DesktopRenameOperations : RenameOperations {
     override suspend fun rename(itemRef: String, newName: String): Result<String> =
@@ -30,39 +65,11 @@ class DesktopRenameOperations : RenameOperations {
             runCatching {
                 val source = Paths.get(itemRef).normalize()
                 val parent = source.parent ?: error("Item has no parent directory: $itemRef")
-                val target = parent.resolve(newName)
-                require(target.fileName?.toString() == newName && target.normalize() == target) {
-                    "'$newName' is not a plain file name"
-                }
+                val target = plainChild(parent, newName)
                 moveWithoutReplacing(source, target)
                 target.toString()
-            }.recoverCatching { throw IOException(describe(it, newName), it) }
+            }.recoverCatching { throw IOException(describeFileError(it, newName), it) }
         }
-
-    /**
-     * Never uses ATOMIC_MOVE on a different entry: it silently replaces an existing target on
-     * every platform, which would destroy the user's file.
-     */
-    private fun moveWithoutReplacing(source: Path, target: Path) {
-        val sourceName = source.fileName.toString()
-        val targetName = target.fileName.toString()
-        val isCaseOnly = sourceName != targetName && sourceName.equals(targetName, ignoreCase = true)
-        if (isCaseOnly && Files.exists(target, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(source, target)) {
-            // Files.move treats this as "nothing to do" on case-insensitive filesystems.
-            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
-            return
-        }
-        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw FileAlreadyExistsException(target.toString())
-        Files.move(source, target)
-    }
-
-    private fun describe(error: Throwable, newName: String): String = when (error) {
-        is FileAlreadyExistsException -> "'$newName' already exists"
-        is NoSuchFileException -> "the item no longer exists"
-        is AccessDeniedException -> "access denied, or the item is open in another program"
-        is FileSystemException -> error.reason?.trim() ?: "the system refused the rename"
-        else -> error.message ?: error::class.simpleName ?: "unknown error"
-    }
 
     // Stored refs may be invalid paths by now (edited history, removed drive): treat as missing.
     override suspend fun exists(itemRef: String): Boolean = withContext(Dispatchers.IO) {
@@ -85,9 +92,19 @@ class DesktopFileSystem : PlatformFileSystem {
         name = "Desktop (${System.getProperty("os.name") ?: "JVM"})",
         supportsDragAndDrop = true,
         supportsFilePicking = true,
+        canChangeFiles = true,
+        canChangeWindowsAttributes = isWindows,
     )
 
     override val renameOperations: RenameOperations = DesktopRenameOperations()
+
+    override val fileChanges: FileChangeOperations = DesktopFileChanges {
+        chooseOnEdt(directoriesOnly = true, multiSelection = false, title = "Select the folder to put them in").firstOrNull()?.toPath()
+    }
+
+    override suspend fun readDetails(item: FileItem): FileDetails? = withContext(Dispatchers.IO) {
+        RandomAccessFile(item.platformRef, "r").use { DetailsReader.read(PathByteSource(it), ::utcOffsetMillis) }
+    }
 
     override suspend fun pickDirectory(
         includeSubfolders: Boolean,
@@ -283,7 +300,6 @@ class DesktopFileSystem : PlatformFileSystem {
             } catch (_: Throwable) {
                 false
             }
-            val meta = if (!attrs.isDirectory) DesktopMetadataExtractor.extract(path) else null
             val normalized = path.toAbsolutePath().normalize().toString()
             FileItem(
                 id = normalized,
@@ -295,11 +311,9 @@ class DesktopFileSystem : PlatformFileSystem {
                 sizeBytes = attrs.size(),
                 lastModifiedMillis = attrs.lastModifiedTime().toMillis(),
                 createdMillis = attrs.creationTime().toMillis(),
-                exifDate = meta?.exifDate,
-                imageWidth = meta?.width,
-                imageHeight = meta?.height,
                 platformRef = normalized,
                 depth = depth,
+                isReadOnly = DesktopFileChanges.isReadOnly(path),
             )
         } catch (_: Throwable) {
             null

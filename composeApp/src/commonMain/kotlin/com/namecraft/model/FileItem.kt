@@ -13,11 +13,20 @@ data class FileItem(
     val sizeBytes: Long = 0L,
     val lastModifiedMillis: Long = 0L,
     val createdMillis: Long = 0L,
+    /** When a photo or video was taken, in local time: `2026-07-04T10:15:00`, or only the day. */
     val exifDate: String? = null,
     val imageWidth: Int? = null,
     val imageHeight: Int? = null,
     val platformRef: String = id,
     val depth: Int = 0,
+    val artist: String? = null,
+    val title: String? = null,
+    val album: String? = null,
+    val track: Int? = null,
+    val year: String? = null,
+    val isReadOnly: Boolean = false,
+    /** True once the details above were looked for, found or not. */
+    val hasDetails: Boolean = false,
 ) {
     val parentName: String
         get() {
@@ -34,6 +43,30 @@ data class FileItem(
     val relativeDisplayPath: String
         get() = if (relativeParentPath.isEmpty()) name else "$relativeParentPath/$name"
 }
+
+/** What is written inside a photo, video or song. Read only when a rule or the order needs it. */
+data class FileDetails(
+    val takenAt: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val artist: String? = null,
+    val title: String? = null,
+    val album: String? = null,
+    val track: Int? = null,
+    val year: String? = null,
+)
+
+fun FileItem.with(details: FileDetails) = copy(
+    exifDate = details.takenAt,
+    imageWidth = details.width,
+    imageHeight = details.height,
+    artist = details.artist,
+    title = details.title,
+    album = details.album,
+    track = details.track,
+    year = details.year,
+    hasDetails = true,
+)
 
 /**
  * Splits a file or directory name into `(stem, extensionWithoutDot)`.

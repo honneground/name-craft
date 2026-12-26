@@ -1,6 +1,7 @@
 package com.namecraft.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -10,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.namecraft.APP_VERSION
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.i18n.SettingsStrings
 import com.namecraft.model.AppSettings
@@ -18,11 +20,13 @@ import com.namecraft.model.SortKey
 import com.namecraft.model.TakenNamePolicy
 import com.namecraft.platform.PlatformInfo
 import com.namecraft.platform.PlatformKind
+import com.namecraft.ui.theme.LocalUi
 
 enum class SettingsTab(val title: String) {
     RENAMING(SettingsStrings.RENAMING),
     ORDER(SettingsStrings.ORDER),
     GENERAL(SettingsStrings.GENERAL),
+    ADVANCED(SettingsStrings.ADVANCED),
 }
 
 /** What the app does. How it looks is up to the [AppearancePanel]. */
@@ -37,11 +41,12 @@ fun SettingsPanel(
     initialTab: SettingsTab = SettingsTab.RENAMING,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    OptionsSheet(LocalAppStrings.current.settings, SettingsTab.entries, tab, { tab = it }, { it.title }, onClose, modifier) {
+    OptionsSheet(LocalAppStrings.current.settings, SettingsTab.entries.filter { it != SettingsTab.ADVANCED || platform.canChangeFiles }, tab, { tab = it }, { it.title }, onClose, modifier) {
         when (tab) {
             SettingsTab.RENAMING -> RenamingPage(settings, onChange)
             SettingsTab.ORDER -> OrderPage(settings, onChange)
             SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset)
+            SettingsTab.ADVANCED -> AdvancedPage(settings, onChange)
         }
     }
 }
@@ -76,10 +81,12 @@ private fun RenamingPage(settings: AppSettings, onChange: ((AppSettings) -> AppS
 @Composable
 private fun OrderPage(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     SettingsGroup(null) {
-        ChoiceSetting(SettingsStrings.SORT, SettingsStrings.SORT_HINT, SortKey.entries, settings.sortKey, {
+        ChipSetting(SettingsStrings.SORT, SettingsStrings.SORT_HINT, SortKey.entries, settings.sortKey, {
             when (it) {
                 SortKey.NAME -> "Name"
                 SortKey.MODIFIED -> "Modified"
+                SortKey.CREATED -> "Created"
+                SortKey.TAKEN -> "Date taken"
                 SortKey.SIZE -> "Size"
                 SortKey.TYPE -> "Type"
             }
@@ -95,6 +102,19 @@ private fun OrderPage(settings: AppSettings, onChange: ((AppSettings) -> AppSett
             onChange { it.copy(groupChanged = v) }
         }
     }
+}
+
+@Composable
+private fun AdvancedPage(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    SettingsGroup(null) {
+        SwitchSetting(SettingsStrings.FILE_CHANGES, SettingsStrings.FILE_CHANGES_HINT, settings.allowFileChanges) { v ->
+            onChange { it.copy(allowFileChanges = v) }
+        }
+        SwitchSetting(SettingsStrings.TRANSFER, SettingsStrings.TRANSFER_HINT, settings.allowTransfer) { v ->
+            onChange { it.copy(allowTransfer = v) }
+        }
+    }
+    HintText(SettingsStrings.ADVANCED_NOTE, Modifier.padding(horizontal = LocalUi.current.inset))
 }
 
 @Composable
@@ -118,6 +138,12 @@ private fun GeneralPage(
     }
     if (platform.kind == PlatformKind.DESKTOP) {
         SettingsGroup(SettingsStrings.SHORTCUTS) { Shortcuts(isMac = "Mac" in platform.name) }
+    }
+    SettingsGroup(SettingsStrings.ABOUT) {
+        Segment(Modifier, Arrangement.SpaceBetween) {
+            Text(SettingsStrings.VERSION, style = MaterialTheme.typography.bodyMedium)
+            Text(APP_VERSION, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     RestoreDefaults(SettingsStrings.RESET_TITLE, SettingsStrings.RESET_BODY, onReset)
 }

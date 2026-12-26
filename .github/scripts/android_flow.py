@@ -95,7 +95,7 @@ def expect(names):
     fail(f"expected {sorted(names)}, found {files()}")
 
 
-ORIGINAL = ["IMG_1.jpg", "IMG_2.jpg", "notes.txt"]
+ORIGINAL = ["IMG_1.jpg", "IMG_2.jpg", "notes.txt", "photo.jpg"]
 RENAMED = ["trip_" + name for name in ORIGINAL]
 
 adb("install", "-r", "-g", APK)
@@ -107,7 +107,8 @@ while time.time() < settled:
         break
     time.sleep(5)
 print("Load:", load)
-shell(f"rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {FOLDER} && for f in {' '.join(ORIGINAL)}; do echo $f > $f; done")
+shell(f"rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {FOLDER} && for f in {' '.join(ORIGINAL[:3])}; do echo $f > $f; done")
+adb("push", "composeApp/src/desktopTest/resources/details/exif.jpg", f"{FOLDER}/photo.jpg")
 # "am" reports errors in its output only.
 print("Start:", shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity 2>&1", check=False).split("\n"))
 time.sleep(6)
@@ -153,9 +154,9 @@ snap("opened")
 
 press("Rules")
 fields = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
-if len(fields) < 3:
+if len(fields) < 4:
     fail(f"expected the fields of the simple rules, found {len(fields)}")
-tap(fields[2])
+tap(fields[3])
 shell("input text trip_")
 time.sleep(1)
 snap("rules")
@@ -169,19 +170,42 @@ press("Preview")
 if find(lambda t: "IMG_1" in t, 10) is None:
     fail("the open folder was lost when Android recreated the activity")
 snap("preview")
-rename = find(lambda t: t.startswith("Rename 3"))
+rename = find(lambda t: t.startswith("Rename 4"))
 if rename is None:
-    fail("the rename button does not offer 3 items")
+    fail("the rename button does not offer 4 items")
 tap(rename)
 expect(RENAMED)
 snap("renamed")
 
 press("Undo")
 expect(ORIGINAL)
-for name in ORIGINAL:
+for name in ORIGINAL[:3]:
     if shell(f"cat {FOLDER}/{name}").strip() != name:
         fail(f"{name} has other contents now")
 snap("undone")
+
+# The date a photo was taken comes from inside the file. The prefix is still there.
+press("Rules")
+tap(next(n for n in nodes() if n.get("class") == "android.widget.EditText"))
+shell("input text '{exif_date}-{n}'")
+time.sleep(1)
+shell("input keyevent KEYCODE_ESCAPE")
+time.sleep(1)
+press("Preview")
+snap("photo")
+rename = find(lambda t: t.startswith("Rename 4"))
+if rename is None:
+    fail("the rename button does not offer 4 items")
+tap(rename)
+for _ in range(15):
+    if "trip_2026-07-04-4.jpg" in files():
+        break
+    time.sleep(1)
+else:
+    fail(f"the photo did not get its date: {files()}")
+print("storage:", files())
+press("Undo")
+expect(ORIGINAL)
 shell("settings put system font_scale 1.0")
 if not shell(f"pidof {APP}", check=False).strip():
     fail("the app is not running any more")

@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.EnglishStrings
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.i18n.SettingsStrings
@@ -60,6 +61,7 @@ import com.namecraft.platform.createPlatformStorage
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
 import com.namecraft.state.SidePanel
+import com.namecraft.state.batchKind
 import com.namecraft.ui.components.ActivityPanel
 import com.namecraft.ui.components.AdvancedRulesPanel
 import com.namecraft.ui.components.AppButton
@@ -68,6 +70,7 @@ import com.namecraft.ui.components.AppearanceTab
 import com.namecraft.ui.components.BrandMark
 import com.namecraft.ui.components.ConfirmDialog
 import com.namecraft.ui.components.EditorModeSwitch
+import com.namecraft.ui.components.ExtraSteps
 import com.namecraft.ui.components.IconAction
 import com.namecraft.ui.components.MenuItem
 import com.namecraft.ui.components.MoreMenu
@@ -185,9 +188,9 @@ fun App(
 
             if (state.isConfirmingRename) {
                 ConfirmDialog(
-                    title = strings.confirmRenameTitle(state.summary.changedCount),
-                    body = strings.confirmRenameBody(state.rootLabel ?: ""),
-                    confirmLabel = strings.renameButton(0),
+                    title = BatchStrings.confirmTitle(state.batchKind, state.summary.changedCount),
+                    body = BatchStrings.confirmBody(state.batchKind, state.rootLabel ?: "", state.activeTransfer?.label),
+                    confirmLabel = BatchStrings.button(state.batchKind, 0),
                     onConfirm = controller::executeRename,
                     onDismiss = controller::dismissRenameConfirmation,
                 )
@@ -282,7 +285,7 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
                 onUpdate = controller::updateSimpleConfig,
                 onClear = controller::clearCurrentRules,
                 modifier = content,
-            )
+            ) { ExtraSteps(state, controller) }
             EditorMode.ADVANCED -> AdvancedRulesPanel(state, controller, content)
         }
         state.sourceNote?.let { note ->

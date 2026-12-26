@@ -26,7 +26,7 @@ The Windows and Mac programs are not signed by a registered developer, so both s
 ## Known limits
 
 - The browser version renames files, not folders, and Undo works until the page is closed.
-- `{exif_date}`, `{width}` and `{height}` work in the desktop versions only.
+- Copying, moving, and changing dates or attributes work in the desktop versions only.
 - There is no version for Macs with Intel processors, and none for iPhone and iPad.
 
 [Licenses of the software used](https://github.com/honneground/name-craft/blob/main/THIRD_PARTY.md)

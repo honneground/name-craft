@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -28,6 +29,7 @@ fun SimpleRulesPanel(
     onUpdate: ((SimpleConfig) -> SimpleConfig) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    extraSteps: @Composable () -> Unit = {},
 ) {
     val s = LocalAppStrings.current
     val ui = LocalUi.current
@@ -39,6 +41,15 @@ fun SimpleRulesPanel(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(ui.gap),
     ) {
+        Section(s.simpleNewName, icon = Icons.Rounded.DriveFileRenameOutline) {
+            AppTextField(
+                value = config.newName,
+                onValueChange = { v -> onUpdate { it.copy(newName = v) } },
+                placeholder = s.simpleNewNameHint,
+                clearable = true,
+                isName = true,
+            )
+        }
         Section(s.simpleFindReplace, icon = Icons.Rounded.FindReplace) {
             NameField(s.simpleFindLabel, config.find) { v -> onUpdate { it.copy(find = v) } }
             NameField(s.simpleReplaceLabel, config.replace) { v -> onUpdate { it.copy(replace = v) } }
@@ -84,6 +95,7 @@ fun SimpleRulesPanel(
                     labelOf = { if (it == InsertPosition.PREFIX) s.prefixLabel else s.suffixLabel },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                CheckOption(s.numberPerFolder, config.numberPerFolder, { v -> onUpdate { it.copy(numberPerFolder = v) } })
             }
         }
         Section(s.simpleCaseClean, icon = Icons.Rounded.TextFormat) {
@@ -104,6 +116,7 @@ fun SimpleRulesPanel(
             )
             CheckOption(s.cleanSpaces, config.cleanSpaces, { v -> onUpdate { it.copy(cleanSpaces = v) } })
         }
+        extraSteps()
         if (!config.isEmpty) {
             AppButton(s.reset, onClear, kind = ButtonKind.PLAIN, icon = Icons.Rounded.RestartAlt)
         }

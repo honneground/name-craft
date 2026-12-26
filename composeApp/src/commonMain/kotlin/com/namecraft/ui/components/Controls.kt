@@ -567,6 +567,15 @@ fun IntField(
     )
 }
 
+/** An explanation that may take several lines. */
+@Composable
+fun HintText(text: String, modifier: Modifier = Modifier) = Text(
+    text = text,
+    modifier = modifier,
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
 @Composable
 fun FieldLabel(text: String, modifier: Modifier = Modifier) = Text(
     text = text,
@@ -650,14 +659,24 @@ fun Emblem(icon: ImageVector, modifier: Modifier = Modifier) {
 /** A button with three dots and what [content] puts behind it. */
 @Composable
 fun MoreMenu(label: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
-    val density = LocalDensity.current
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         IconAction(Icons.Rounded.MoreVert, label, { open = true }, active = open)
-        // Menus open in a layer of their own, which would drop the interface size.
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            CompositionLocalProvider(LocalDensity provides density) { content { open = false } }
-        }
+        AppMenu(open, { open = false }) { content { open = false } }
+    }
+}
+
+/** Menus open in a layer of their own, which would drop the interface size. */
+@Composable
+fun AppMenu(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val density = LocalDensity.current
+    DropdownMenu(
+        expanded = open,
+        onDismissRequest = onDismiss,
+        shape = LocalUi.current.shapes.card,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        CompositionLocalProvider(LocalDensity provides density) { content() }
     }
 }
 

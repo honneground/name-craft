@@ -1,6 +1,10 @@
 package com.namecraft.engine
 
 import com.namecraft.model.CopySuffixStyle
+import com.namecraft.model.Destination
+import com.namecraft.model.DiffSegment
+import com.namecraft.model.DiffType
+import com.namecraft.model.FileChanges
 import com.namecraft.model.FileItem
 import com.namecraft.model.PreviewItem
 import com.namecraft.model.PreviewSummary
@@ -22,54 +26,91 @@ object PreviewPipeline {
         occupiedNames: Map<String, Set<String>> = emptyMap(),
         /** When set, names that are already taken get a number instead of blocking the batch. */
         copySuffix: CopySuffixStyle? = null,
+        /** Ids of items that are shown but left alone. */
+        excluded: Set<String> = emptySet(),
+        /** Names typed by the user, by item id. They replace whatever the rules say. */
+        manualNames: Map<String, String> = emptyMap(),
+        /** When set, every item goes there and is part of the batch, even under its old name. */
+        destination: Destination? = null,
+        /** New dates and attributes, for every item of the batch. */
+        changes: FileChanges = FileChanges(),
         checkCancelled: () -> Unit = {},
     ): PreviewOutput {
-        val matched = FilterEngine.filter(
+        val shown = FilterEngine.filter(
             items = allItems,
             includeHidden = includeHidden,
             target = target,
             query = filterQuery,
         )
+        val matched = if (excluded.isEmpty()) shown else shown.filter { it.id !in excluded }
         val pipeline = RuleEngine.compile(rules)
 
+        val perFolder = HashMap<String, Int>()
         val results = matched.mapIndexed { i, item ->
             checkCancelled()
-            pipeline.apply(item, i)
+            val folderIndex = perFolder[item.parentRef] ?: 0
+            perFolder[item.parentRef] = folderIndex + 1
+            manualNames[item.id]?.let { RuleApplicationResult(it, emptyList()) } ?: pipeline.apply(item, i, folderIndex)
         }
+
+        // Checked where the items will be, not where they are.
+        val placed = if (destination == null) matched else matched.map { it.copy(parentRef = destination.ref) }
+        val neighbors = if (destination == null) allItems else emptyList()
+        val occupied = if (destination == null) occupiedNames else mapOf(destination.ref to destination.takenNames)
+
         val newNames = if (copySuffix == null) {
             results.map { it.newName }
         } else {
-            FreeNames.resolve(matched, results.map { it.newName }, allItems, occupiedNames, copySuffix)
+            FreeNames.resolve(placed, results.map { it.newName }, neighbors, occupied, copySuffix, staysInPlace = destination == null)
         }
 
-        val candidates = matched.mapIndexed { i, item ->
+        val planner = if (changes.isEmpty) null else ChangePlanner(changes)
+        val candidates = placed.mapIndexed { i, item ->
             checkCancelled()
             val newName = newNames[i]
             val diff = DiffAlgorithm.diff(item.name, newName)
+            var issues = results[i].issues
+            val change = planner?.plan(item, newName) { issue -> if (issue !in issues) issues = issues + issue }
             PreviewItem(
                 item = item,
                 newName = newName,
-                isChanged = newName != item.name,
+                isChanged = destination != null || newName != item.name,
                 oldDiff = diff.oldSegments,
                 newDiff = diff.newSegments,
-                issues = results[i].issues,
+                issues = issues,
+                isManual = item.id in manualNames,
+                change = change,
             )
         }
 
-        val validated = ConflictValidator.validate(candidates, allItems, occupiedNames)
+        val validated = ConflictValidator.validate(candidates, neighbors, occupied)
+            .let { checked -> if (destination == null) checked else checked.mapIndexed { i, entry -> entry.copy(item = matched[i]) } }
         var changedCount = 0
         var blockingCount = 0
         var warningCount = 0
         for (p in validated) {
-            if (p.isChanged) changedCount++
+            if (p.isAffected) changedCount++
             if (p.hasBlockingIssue) blockingCount++
             else if (p.hasWarning) warningCount++
         }
 
+        val all = if (matched.size == shown.size) {
+            validated
+        } else {
+            val batch = validated.iterator()
+            shown.map { item ->
+                if (item.id !in excluded) batch.next()
+                else {
+                    val name = listOf(DiffSegment(item.name, DiffType.UNCHANGED))
+                    PreviewItem(item, item.name, isChanged = false, name, name, emptyList(), isExcluded = true)
+                }
+            }
+        }
         return PreviewOutput(
-            allItems = validated,
+            allItems = all,
             summary = PreviewSummary(
-                totalMatched = validated.size,
+                totalMatched = shown.size,
+                excludedCount = shown.size - matched.size,
                 changedCount = changedCount,
                 blockingCount = blockingCount,
                 warningCount = warningCount,

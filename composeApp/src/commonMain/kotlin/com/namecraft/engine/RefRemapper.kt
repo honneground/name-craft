@@ -22,6 +22,7 @@ object RefRemapper {
 
     private fun translate(ref: String, byOldRef: Map<String, RenameMapping>): String {
         val mapping = byOldRef[ref]
+        if (mapping?.movedTo != null) return mapping.newRef
         if (isOpaque(ref)) return mapping?.newRef ?: ref
         val sep = lastSeparator(ref)
         if (sep <= 0) return ref

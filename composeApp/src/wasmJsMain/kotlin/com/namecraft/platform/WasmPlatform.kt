@@ -2,6 +2,7 @@ package com.namecraft.platform
 
 import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
+import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
 import kotlinx.browser.window
 
@@ -91,6 +92,10 @@ class WasmFileSystem : PlatformFileSystem {
         override suspend fun parentRefOf(itemRef: String) = owner(itemRef).parentRefOf(itemRef)
     }
 
+    override suspend fun readDetails(item: FileItem): FileDetails? =
+        if (localFolders.owns(item.platformRef)) localFolders.readDetails(item)
+        else FileDetails(takenAt = item.exifDate, width = item.imageWidth, height = item.imageHeight)
+
     override suspend fun pickDirectory(
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
@@ -138,8 +143,8 @@ class WasmFileSystem : PlatformFileSystem {
     private fun seedDemoWorkspace() {
         nodes.clear()
         val sampleItems = listOf(
-            FileItem("/Workspace/IMG_20260704_1015.JPG", "IMG_20260704_1015.JPG", "/Workspace", "", false, false, 4_200_000, 1783160100000L, 1783160100000L, "2026-07-04", 4032, 3024, "/Workspace/IMG_20260704_1015.JPG", 0),
-            FileItem("/Workspace/IMG_20260704_1432.JPG", "IMG_20260704_1432.JPG", "/Workspace", "", false, false, 3_800_000, 1783175520000L, 1783175520000L, "2026-07-04", 4032, 3024, "/Workspace/IMG_20260704_1432.JPG", 0),
+            FileItem("/Workspace/IMG_20260704_1015.JPG", "IMG_20260704_1015.JPG", "/Workspace", "", false, false, 4_200_000, 1783160100000L, 1783160100000L, "2026-07-04T10:15:00", 4032, 3024, "/Workspace/IMG_20260704_1015.JPG", 0),
+            FileItem("/Workspace/IMG_20260704_1432.JPG", "IMG_20260704_1432.JPG", "/Workspace", "", false, false, 3_800_000, 1783175520000L, 1783175520000L, "2026-07-04T14:32:00", 4032, 3024, "/Workspace/IMG_20260704_1432.JPG", 0),
             FileItem("/Workspace/Vacation  Draft (Final) [v2].png", "Vacation  Draft (Final) [v2].png", "/Workspace", "", false, false, 1_900_000, 1783260000000L, 1783260000000L, "2026-07-05", 1920, 1080, "/Workspace/Vacation  Draft (Final) [v2].png", 0),
             FileItem("/Workspace/a.jpg", "a.jpg", "/Workspace", "", false, false, 512_000, 1783300000000L, 1783300000000L, "2026-07-06", 1280, 720, "/Workspace/a.jpg", 0),
             FileItem("/Workspace/b.jpg", "b.jpg", "/Workspace", "", false, false, 640_000, 1783300600000L, 1783300600000L, "2026-07-06", 1280, 720, "/Workspace/b.jpg", 0),

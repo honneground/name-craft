@@ -1,107 +1,35 @@
 package com.namecraft
 
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.unit.Density
 import com.namecraft.model.AppSettings
 import com.namecraft.model.ChangePalette
 import com.namecraft.model.CornerStyle
 import com.namecraft.model.DarkStyle
 import com.namecraft.model.EditorMode
-import com.namecraft.model.FileItem
 import com.namecraft.model.SurfaceTint
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.UiDensity
 import com.namecraft.platform.DesktopFileSystem
-import com.namecraft.platform.DesktopStorage
-import com.namecraft.platform.PickedSource
-import com.namecraft.state.NameCraftController
 import com.namecraft.state.RuleKind
 import com.namecraft.state.SidePanel
 import com.namecraft.ui.components.AppearanceTab
 import com.namecraft.ui.components.SettingsTab
 import java.io.File
-import java.nio.file.Files
 import javax.imageio.ImageIO
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.jetbrains.skia.EncodedImageFormat
 
 /**
  * Renders every main screen offscreen, so a crash in composition fails the build. The images land
  * in `composeApp/build/ui-snapshots` for a visual check.
  */
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalComposeUiApi::class)
-class UiSmokeTest {
-    private val root = Files.createTempDirectory("namecraft-ui-").toFile()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
-    private val output = File(System.getProperty("user.dir"), "build/ui-snapshots").apply { mkdirs() }
-
-    @AfterTest
-    fun cleanUp() {
-        scope.cancel()
-        root.deleteRecursively()
-    }
-
-    private fun controller(name: String) =
-        NameCraftController(scope, DesktopFileSystem(), DesktopStorage(File(root, name)))
-
-    private suspend fun NameCraftController.settle() =
-        withTimeout(10_000) { state.first { !it.isPreviewStale && !it.isScanning && !it.isExecuting } }
-
-    private suspend fun render(
-        name: String,
-        controller: NameCraftController,
-        width: Int = 1180,
-        height: Int = 780,
-        dropping: Boolean = false,
-        clicks: List<Offset> = emptyList(),
-        appearanceTab: AppearanceTab = AppearanceTab.THEME,
-        settingsTab: SettingsTab = SettingsTab.RENAMING,
-    ) {
-        val density = 1.5f
-        val scene = ImageComposeScene((width * density).toInt(), (height * density).toInt(), Density(density)) {
-            App(controller, isDropTargetActive = dropping, initialAppearanceTab = appearanceTab, initialSettingsTab = settingsTab)
-        }
-        try {
-            var time = 0L
-            suspend fun frames(count: Int) = repeat(count) {
-                scene.render(time)
-                time += 50_000_000L
-                delay(2)
-            }
-            frames(12)
-            for (click in clicks) {
-                val at = click * density
-                scene.sendPointerEvent(PointerEventType.Press, at)
-                scene.sendPointerEvent(PointerEventType.Release, at)
-                frames(12)
-            }
-            val png = scene.render(time).encodeToData(EncodedImageFormat.PNG)!!.bytes
-            File(output, "$name.png").writeBytes(png)
-            assertTrue(png.size > 5_000, "$name rendered blank")
-        } finally {
-            scene.close()
-        }
-    }
-
-    private fun NameCraftController.loadSample() = loadSource { _, _ ->
-        val names = listOf("IMG_1.JPG", "IMG_2.JPG", "IMG_10.JPG", "Vacation  Draft (Final).png", "notes.txt", "Report 2026.pdf")
-        PickedSource("/w", "Holiday 2026", (names + List(60) { "scan $it.png" }).map { FileItem("/w/$it", it, "/w", sizeBytes = 1_234_567, lastModifiedMillis = 1_783_160_100_000) })
-    }
-
+class UiSmokeTest : UiRenderTest() {
     @Test
     fun everyScreenRenders() = runBlocking {
         for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {

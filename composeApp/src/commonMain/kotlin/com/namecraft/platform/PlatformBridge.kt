@@ -1,6 +1,8 @@
 package com.namecraft.platform
 
+import com.namecraft.engine.FileChangeOperations
 import com.namecraft.engine.RenameOperations
+import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
 
 enum class PlatformKind {
@@ -18,6 +20,9 @@ data class PlatformInfo(
     /** False where the system offers no access to folders and only samples can be shown. */
     val canOpenFolders: Boolean = true,
     val restrictionNote: String? = null,
+    /** Whether dates, attributes and other folders are within reach. */
+    val canChangeFiles: Boolean = false,
+    val canChangeWindowsAttributes: Boolean = false,
 )
 
 /** Where the sample files of a sandbox live. */
@@ -40,6 +45,12 @@ data class PickedSource(
 interface PlatformFileSystem {
     val info: PlatformInfo
     val renameOperations: RenameOperations
+
+    /** Null where files can be renamed but not changed in other ways. */
+    val fileChanges: FileChangeOperations? get() = null
+
+    /** What is written inside the file [item]; null when there is nothing or it cannot be read. */
+    suspend fun readDetails(item: FileItem): FileDetails? = null
 
     suspend fun pickDirectory(
         includeSubfolders: Boolean,

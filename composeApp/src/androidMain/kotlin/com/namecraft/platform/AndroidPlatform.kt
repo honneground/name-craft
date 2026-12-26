@@ -5,20 +5,27 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import com.namecraft.engine.ByteSource
+import com.namecraft.engine.DetailsReader
 import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
+import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.util.TimeZone
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.coroutines.coroutineContext
 
 object AndroidPlatformContext {
     private var appContext: Context? = null
@@ -149,6 +156,22 @@ interface AndroidPickers {
     fun requestLegacyStoragePermission()
 }
 
+private class ChannelByteSource(private val channel: FileChannel, override val size: Long) : ByteSource {
+    override suspend fun read(offset: Long, length: Int): ByteArray {
+        val buffer = ByteBuffer.allocate(length)
+        while (buffer.hasRemaining()) {
+            if (channel.read(buffer, offset + buffer.position()) < 0) break
+        }
+        return buffer.array().copyOf(buffer.position())
+    }
+}
+
+private class MemoryByteSource(private val bytes: ByteArray) : ByteSource {
+    override val size = bytes.size.toLong()
+    override suspend fun read(offset: Long, length: Int): ByteArray =
+        bytes.copyOfRange(offset.toInt(), minOf(offset + length, size).toInt())
+}
+
 class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem {
     /** Set by the activity on screen; its answers arrive through the `deliver` functions. */
     var pickers: AndroidPickers? = null
@@ -166,6 +189,30 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
     )
 
     override val renameOperations: RenameOperations = AndroidRenameOperations(context)
+
+    override suspend fun readDetails(item: FileItem): FileDetails? = withContext(Dispatchers.IO) {
+        val uri = Uri.parse(item.platformRef)
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return@withContext null
+        val size = descriptor.statSize
+        if (size >= 0) {
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+                DetailsReader.read(ChannelByteSource(stream.channel, size), ::utcOffsetMillis)
+            }
+        } else {
+            // A stream from the cloud can only be read from its start, which is where most details are.
+            val start = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                while (out.size() < 1024 * 1024) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
+                out.toByteArray()
+            }
+            DetailsReader.read(MemoryByteSource(start), ::utcOffsetMillis)
+        }
+    }
 
     private var pendingTree: CompletableDeferred<Uri?>? = null
     private var pendingFiles: CompletableDeferred<List<Uri>>? = null

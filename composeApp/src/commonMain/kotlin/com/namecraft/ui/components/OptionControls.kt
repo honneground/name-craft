@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -144,6 +146,25 @@ internal fun <T> ChoiceSetting(
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LocalUi.current.gap)) {
         SettingLabel(title, hint)
         Segmented(options, selected, onSelect, labelOf, Modifier.fillMaxWidth())
+    }
+}
+
+/** Like [ChoiceSetting], for more options than fit in one row. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun <T> ChipSetting(
+    title: String,
+    hint: String?,
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+) = Segment(Modifier) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LocalUi.current.gap)) {
+        SettingLabel(title, hint)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (option in options) Choice(labelOf(option), option == selected) { onSelect(option) }
+        }
     }
 }
 

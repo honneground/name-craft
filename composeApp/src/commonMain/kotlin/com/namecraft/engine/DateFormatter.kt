@@ -9,6 +9,10 @@ import com.namecraft.platform.utcOffsetMillis
  *
  * The `format` functions work in UTC; the `local` ones match what the system's file manager shows.
  */
+data class DateParts(val year: Int, val month: Int, val day: Int, val hour: Int = 0, val minute: Int = 0, val second: Int = 0)
+
+const val DEFAULT_DATE_FORMAT = "yyyy-MM-dd"
+
 object DateFormatter {
     private const val MILLIS_PER_DAY = 86_400_000L
 
@@ -45,6 +49,66 @@ object DateFormatter {
         val minutes = ((totalSeconds % 3600L) / 60L).toInt()
         val seconds = (totalSeconds % 60L).toInt()
         return "${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}"
+    }
+
+    /** The date and time on the clock on the wall at [epochMillis]. */
+    fun localParts(epochMillis: Long): DateParts? =
+        if (epochMillis <= 0L) null else partsOf(epochMillis + utcOffsetMillis(epochMillis))
+
+    /** Reads `2026-07-04T10:15:00` or only the day. */
+    fun parse(iso: String): DateParts? {
+        val numbers = iso.split('-', 'T', ':').map { it.toIntOrNull() ?: return null }
+        if (numbers.size < 3) return null
+        fun part(i: Int) = numbers.getOrElse(i) { 0 }
+        return DateParts(part(0), part(1), part(2), part(3), part(4), part(5))
+    }
+
+    /** The moment when clocks on the wall show [parts]. */
+    fun epochMillis(parts: DateParts): Long {
+        val local = daysFromCivil(parts.year, parts.month, parts.day) * MILLIS_PER_DAY +
+            ((parts.hour * 60L + parts.minute) * 60L + parts.second) * 1000L
+        // The offset depends on the result; the second round settles it around clock changes.
+        val guess = local - utcOffsetMillis(local)
+        return local - utcOffsetMillis(guess)
+    }
+
+    private fun daysFromCivil(year: Int, month: Int, day: Int): Long {
+        val y = if (month <= 2) year - 1L else year.toLong()
+        val era = Math.floorDivCompat(y, 400L)
+        val yearOfEra = y - era * 400L
+        val dayOfYear = (153L * (month + if (month > 2) -3 else 9) + 2L) / 5L + day - 1L
+        return era * 146_097L + yearOfEra * 365L + yearOfEra / 4L - yearOfEra / 100L + dayOfYear - 719_468L
+    }
+
+    fun iso(shiftedMillis: Long): String = format(partsOf(shiftedMillis), "yyyy-MM-ddTHH:mm:ss")
+
+    /** Replaces `yyyy`, `yy`, `MM`, `dd`, `HH`, `mm` and `ss` in [pattern] and keeps everything else. */
+    fun format(parts: DateParts, pattern: String): String = buildString {
+        var i = 0
+        while (i < pattern.length) {
+            var end = i
+            while (end < pattern.length && pattern[end] == pattern[i]) end++
+            val run = pattern.substring(i, end)
+            append(
+                when (run) {
+                    "yyyy" -> pad4(parts.year)
+                    "yy" -> pad2(parts.year % 100)
+                    "MM" -> pad2(parts.month)
+                    "dd" -> pad2(parts.day)
+                    "HH" -> pad2(parts.hour)
+                    "mm" -> pad2(parts.minute)
+                    "ss" -> pad2(parts.second)
+                    else -> run
+                },
+            )
+            i = end
+        }
+    }
+
+    private fun partsOf(millis: Long): DateParts {
+        val (year, month, day) = civilFromDays(Math.floorDivCompat(millis, MILLIS_PER_DAY))
+        val seconds = (Math.floorModCompat(millis, MILLIS_PER_DAY) / 1000L).toInt()
+        return DateParts(year, month, day, seconds / 3600, seconds % 3600 / 60, seconds % 60)
     }
 
     private fun civilFromDays(zInput: Long): Triple<Int, Int, Int> {

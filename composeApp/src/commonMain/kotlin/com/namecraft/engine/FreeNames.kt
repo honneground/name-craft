@@ -15,6 +15,8 @@ object FreeNames {
         allKnownItems: List<FileItem>,
         occupiedNames: Map<String, Set<String>>,
         style: CopySuffixStyle,
+        /** False when the items go to another folder, where even an unchanged name can be taken. */
+        staysInPlace: Boolean = true,
     ): List<String> {
         fun key(parentRef: String, name: String) = parentRef to name.lowercase()
 
@@ -26,7 +28,7 @@ object FreeNames {
 
         val wanted = HashSet<Pair<String, String>>()
         items.forEachIndexed { i, item ->
-            if (newNames[i] == item.name) taken += key(item.parentRef, item.name)
+            if (staysInPlace && newNames[i] == item.name) taken += key(item.parentRef, item.name)
             else wanted += key(item.parentRef, newNames[i])
         }
 
@@ -36,7 +38,7 @@ object FreeNames {
             val wish = key(item.parentRef, name)
             val (stem, extension) = splitName(name, item.isDirectory)
             // Validation explains names without a stem; numbering them would hide the mistake.
-            if (name == item.name || stem.isEmpty() || taken.add(wish)) return@mapIndexed name
+            if ((staysInPlace && name == item.name) || stem.isEmpty() || taken.add(wish)) return@mapIndexed name
 
             for (n in (nextNumber[wish] ?: 1)..MAX_NUMBER) {
                 val candidate = joinName(stem + style.format(n), extension)

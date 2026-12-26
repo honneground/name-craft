@@ -2,19 +2,38 @@ package com.namecraft.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.namecraft.engine.NameListMatch
+import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.LocalAppStrings
+import com.namecraft.model.PreviewItem
+import com.namecraft.model.splitName
+import com.namecraft.ui.theme.LocalUi
 
 /** Dialogs open in a layer of their own, which would drop the interface size chosen in the settings. */
 @Composable
@@ -137,6 +156,75 @@ fun PresetJsonImportDialog(
         dismissButton = { AppButton(s.cancel, onDismiss) },
         confirmButton = {
             AppButton(s.apply, { onImport(rawJson) }, kind = ButtonKind.PRIMARY, enabled = rawJson.isNotBlank())
+        },
+    )
+}
+
+@Composable
+fun NameEditDialog(entry: PreviewItem, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    // The part before the extension is what people come to change.
+    var name by remember { mutableStateOf(TextFieldValue(entry.newName, TextRange(0, splitName(entry.newName, entry.item.isDirectory).first.length))) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    fun confirm() {
+        if (name.text.isNotBlank()) onConfirm(name.text)
+    }
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = BatchStrings.EDIT_NAME,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(entry.item.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
+                        if (it.key == Key.Enter && it.type == KeyEventType.KeyDown) confirm()
+                        it.key == Key.Enter
+                    },
+                    label = { Text(BatchStrings.EDIT_NAME_LABEL) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalUi.current.nameFont),
+                    shape = LocalUi.current.shapes.card,
+                )
+            }
+        },
+        dismissButton = { AppButton(LocalAppStrings.current.cancel, onDismiss) },
+        confirmButton = { AppButton(LocalAppStrings.current.apply, ::confirm, kind = ButtonKind.PRIMARY, enabled = name.text.isNotBlank()) },
+    )
+}
+
+@Composable
+fun NameListDialog(match: (String, Boolean) -> NameListMatch, itemCount: Int, onApply: (NameListMatch) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var keepExtensions by remember { mutableStateOf(true) }
+    val found = remember(text, keepExtensions) { match(text, keepExtensions) }
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = BatchStrings.NAME_LIST,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.heightIn(max = 260.dp),
+                    label = BatchStrings.NAME_LIST_LABEL,
+                    singleLine = false,
+                    minLines = 8,
+                    isName = true,
+                )
+                CheckOption(BatchStrings.KEEP_EXTENSIONS, keepExtensions, { keepExtensions = it })
+                if (text.isNotBlank()) {
+                    HintText(
+                        if (found.isPairs) BatchStrings.listByName(found.names.size, found.lineCount)
+                        else BatchStrings.listByOrder(found.lineCount, itemCount),
+                    )
+                }
+            }
+        },
+        dismissButton = { AppButton(LocalAppStrings.current.cancel, onDismiss) },
+        confirmButton = {
+            AppButton(LocalAppStrings.current.apply, { onApply(found) }, kind = ButtonKind.PRIMARY, enabled = found.names.isNotEmpty())
         },
     )
 }

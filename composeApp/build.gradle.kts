@@ -15,6 +15,28 @@ if (androidEnabled) {
     apply(plugin = "com.android.kotlin.multiplatform.library")
 }
 
+val appVersion = providers.gradleProperty("appVersion").get()
+
+/** Puts the version from gradle.properties where the app can show it. */
+abstract class WriteAppInfo : DefaultTask() {
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:OutputDirectory
+    abstract val directory: DirectoryProperty
+
+    @TaskAction
+    fun write() = directory.file("com/namecraft/AppInfo.kt").get().asFile.run {
+        parentFile.mkdirs()
+        writeText("package com.namecraft\n\nconst val APP_VERSION = \"${version.get()}\"\n")
+    }
+}
+
+val writeAppInfo = tasks.register<WriteAppInfo>("writeAppInfo") {
+    version = appVersion
+    directory = layout.buildDirectory.dir("generated/appInfo")
+}
+
 kotlin {
     if (androidEnabled) {
         @Suppress("UnstableApiUsage")
@@ -52,6 +74,7 @@ kotlin {
     }
 
     sourceSets {
+        commonMain { kotlin.srcDir(writeAppInfo) }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
@@ -72,7 +95,6 @@ kotlin {
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
-                implementation(libs.metadata.extractor)
             }
         }
 
@@ -103,8 +125,6 @@ compose.resources {
     packageOfResClass = "namecraft.composeapp.generated.resources"
     generateResClass = always
 }
-
-val appVersion = providers.gradleProperty("appVersion").get()
 
 compose.desktop {
     application {

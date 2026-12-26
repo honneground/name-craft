@@ -1,0 +1,78 @@
+package com.namecraft
+
+import androidx.compose.ui.geometry.Offset
+import com.namecraft.model.EditorMode
+import com.namecraft.model.InsertRule
+import com.namecraft.model.ThemeMode
+import com.namecraft.model.TimeSource
+import com.namecraft.state.RuleKind
+import kotlin.test.Test
+import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+
+/** The screens of everything beyond plain rules. */
+class UiFeaturesTest : UiRenderTest() {
+    @Test
+    fun rowsCanBeUncheckedEditedAndMoved() = runBlocking {
+        val c = controller("rows")
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.loadSample()
+        c.updateSimpleConfig { it.copy(numberingEnabled = true) }
+        c.settle()
+        // The box of the second row, then the one above all of them.
+        render("list-unchecked", c, clicks = listOf(Offset(373f, 189f)))
+        assertTrue(c.state.value.excluded == setOf("/w/IMG_2.JPG"), "the check box does nothing: ${c.state.value.excluded}")
+        c.setManualName("/w/IMG_10.JPG", "Sunset over the lake.JPG")
+        c.setManualOrder(true)
+        c.settle()
+        render("list-by-hand-light", c)
+        render("list-by-hand-narrow", c, 420, 820, clicks = listOf(Offset(315f, 780f)))
+        c.setThemeMode(ThemeMode.DARK)
+        render("list-by-hand-dark", c)
+        render("list-menu", c, clicks = listOf(Offset(1150f, 70f)))
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.setManualOrder(false)
+        c.settle()
+        render("list-edit", c, clicks = listOf(Offset(700f, 148f), Offset(700f, 148f)), quick = true)
+        render("list-paste", c, clicks = listOf(Offset(1150f, 70f), Offset(1040f, 105f)))
+        render("wide-more-narrow", c, 420, 820, clicks = listOf(Offset(398f, 26f)))
+        // From the header: some are checked, so the first click takes all.
+        render("list-all", c, clicks = listOf(Offset(373f, 111f)))
+        assertTrue(c.state.value.excluded.isEmpty(), "the box above the list does nothing")
+    }
+
+    @Test
+    fun draggingARowMovesIt() = runBlocking {
+        val c = controller("drag")
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.loadSample()
+        c.settle()
+        c.setManualOrder(true)
+        c.settle()
+        render("list-dragging", c, drag = Offset(371f, 148f) to Offset(371f, 310f))
+        val names = c.state.value.allItems.map { it.name }
+        assertTrue(names.indexOf("IMG_1.JPG") in 3..5, "dragging moved the row to ${names.indexOf("IMG_1.JPG")}")
+    }
+
+    @Test
+    fun advancedFeaturesAppearBelowTheRules() = runBlocking {
+        val c = controller("extra")
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.updateSettings { it.copy(allowTransfer = true, allowFileChanges = true) }
+        c.loadSample()
+        c.updateSimpleConfig { it.copy(newName = "Trip {n:001}") }
+        c.updateFileChanges { it.copy(time = TimeSource.SHIFT, shiftHours = 2, readOnly = true) }
+        c.settle()
+        render("extra-simple", c, height = 1300)
+        c.updateFileChanges { it.copy(time = TimeSource.FIXED, fixedTime = "2026-") }
+        c.setEditorMode(EditorMode.ADVANCED)
+        c.addRule(RuleKind.INSERT)
+        c.updateRule((c.state.value.advancedRules.single() as InsertRule).copy(text = "{exif_date}_"))
+        c.addRule(RuleKind.NUMBERING)
+        c.settle()
+        render("extra-advanced", c, height = 1300)
+        c.setThemeMode(ThemeMode.DARK)
+        render("extra-advanced-dark", c, height = 1300)
+    }
+}
