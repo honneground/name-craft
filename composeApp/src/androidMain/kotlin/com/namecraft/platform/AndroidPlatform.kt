@@ -11,6 +11,8 @@ import com.namecraft.engine.ByteSource
 import com.namecraft.engine.DetailsReader
 import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
+import com.namecraft.engine.TransferOperations
+import com.namecraft.model.Destination
 import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
 import java.io.ByteArrayOutputStream
@@ -181,6 +183,7 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
         name = "Android (API ${Build.VERSION.SDK_INT})",
         supportsDragAndDrop = false,
         supportsFilePicking = true,
+        canTransfer = true,
         restrictionNote = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             "Uses Storage Access Framework (no all-files permission). Android restricts selecting internal storage root, Android/data, and Android/obb."
         } else {
@@ -188,7 +191,12 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
         },
     )
 
-    override val renameOperations: RenameOperations = AndroidRenameOperations(context)
+    private val renames = AndroidRenameOperations(context)
+    override val renameOperations: RenameOperations = renames
+
+    override val transfers: TransferOperations = AndroidTransfers(context, renames) {
+        pickTree()?.let { Destination(it.toString(), resolveTreeLabel(it)) }
+    }
 
     override suspend fun readDetails(item: FileItem): FileDetails? = withContext(Dispatchers.IO) {
         val uri = Uri.parse(item.platformRef)
@@ -237,6 +245,17 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
     ): PickedSource? {
+        val treeUri = pickTree() ?: return null
+        val items = scanTreeUri(treeUri, includeSubfolders, onProgress)
+        val label = resolveTreeLabel(treeUri)
+        return PickedSource(
+            rootRef = treeUri.toString(),
+            label = label,
+            items = items,
+        )
+    }
+
+    private suspend fun pickTree(): Uri? {
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
             val permDeferred = CompletableDeferred<Boolean>()
             pendingPermission = permDeferred
@@ -246,14 +265,7 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
         val deferred = CompletableDeferred<Uri?>()
         pendingTree = deferred
         (pickers ?: return null).openTree()
-        val treeUri = deferred.await() ?: return null
-        val items = scanTreeUri(treeUri, includeSubfolders, onProgress)
-        val label = resolveTreeLabel(treeUri)
-        return PickedSource(
-            rootRef = treeUri.toString(),
-            label = label,
-            items = items,
-        )
+        return deferred.await()
     }
 
     override suspend fun pickFiles(
@@ -292,6 +304,7 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
             label = if (items.size == 1) items.first().name else "${items.size} selected items",
             items = items,
             selectionRefs = uris.map { it.toString() },
+            canMoveAway = false,
         )
     }
 
@@ -465,39 +478,47 @@ class AndroidStorage(
         }
     }
 
-    override fun openLog(key: String): AppendLog? {
+    override suspend fun openLog(key: String, keep: Boolean): AppendLog? {
         if (!liveLogs.add(key)) throw LogBusyException()
         return try {
-            FileAppendLog(key, logFile(key))
+            FileAppendLog(key, logFile(key), keep)
         } catch (_: IOException) {
             liveLogs.remove(key)
             null
         }
     }
 
-    override fun readLeftoverLog(key: String): List<String>? = try {
+    override suspend fun readLeftoverLog(key: String): List<String>? = try {
         logFile(key).takeIf { key !in liveLogs && it.isFile }?.readLines(Charsets.UTF_8)
     } catch (_: IOException) {
         null
     }
 
-    override fun deleteLeftoverLog(key: String) {
+    override suspend fun deleteLeftoverLog(key: String) {
         if (key !in liveLogs) logFile(key).delete()
     }
 
     private fun logFile(key: String) = File(context.filesDir, "$key.log")
 
-    private class FileAppendLog(private val key: String, private val file: File) : AppendLog {
-        private val out = FileOutputStream(file)
+    private class FileAppendLog(private val key: String, private val file: File, keep: Boolean) : AppendLog {
+        private val out = FileOutputStream(file, keep)
 
-        override fun append(line: String) = out.write((line + "\n").toByteArray(Charsets.UTF_8))
+        init {
+            // The last line may have been cut off.
+            if (keep) out.write('\n'.code)
+        }
 
-        override fun close() {
+        override suspend fun append(line: String, durable: Boolean) {
+            out.write((line + "\n").toByteArray(Charsets.UTF_8))
+            if (durable) out.fd.sync()
+        }
+
+        override suspend fun close() {
             out.close()
             liveLogs.remove(key)
         }
 
-        override fun discard() {
+        override suspend fun discard() {
             out.close()
             file.delete()
             liveLogs.remove(key)

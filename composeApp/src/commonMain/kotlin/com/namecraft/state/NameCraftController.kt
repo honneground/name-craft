@@ -11,7 +11,12 @@ import com.namecraft.engine.PreviewPipeline
 import com.namecraft.engine.RefRemapper
 import com.namecraft.engine.RenameJournal
 import com.namecraft.engine.RuleEngine
-import com.namecraft.engine.TransferExecutor
+import com.namecraft.engine.TransferJob
+import com.namecraft.engine.TransferJournal
+import com.namecraft.engine.TransferKind
+import com.namecraft.engine.TransferOperations
+import com.namecraft.engine.TransferRunner
+import com.namecraft.engine.TransferStep
 import com.namecraft.engine.TwoPhaseRenameExecutor
 import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.EnglishStrings
@@ -107,6 +112,8 @@ data class NameCraftUiState(
     val occupiedNames: Map<String, Set<String>> = emptyMap(),
     val sourceNote: String? = null,
     val canRenameFolders: Boolean = true,
+    val canTransfer: Boolean = true,
+    val canMoveAway: Boolean = true,
     /** Ids of items the user unchecked. */
     val excluded: Set<String> = emptySet(),
     /** Names typed by the user, by item id. They win over the rules. */
@@ -143,6 +150,14 @@ data class NameCraftUiState(
     val isExecuting: Boolean = false,
     val executionDone: Int = 0,
     val executionTotal: Int = 0,
+    /** How far the item at hand is, for those that take a while. */
+    val executionPart: Float = 0f,
+    /** What is running; null for an undo. */
+    val executionKind: BatchKind? = null,
+    val canPause: Boolean = false,
+    val isPausing: Boolean = false,
+    /** A transfer that was paused or interrupted. Nothing else is done until it goes on or is ended. */
+    val unfinished: UnfinishedTransfer? = null,
     val undoStack: List<UndoBatch> = emptyList(),
     val activityLog: List<ActivityLogEntry> = emptyList(),
     val sidePanel: SidePanel? = null,
@@ -162,7 +177,12 @@ data class NameCraftUiState(
 
     /** Where the items go, when they do. Rests after a batch, like the rules. */
     val activeTransfer: Destination?
-        get() = transfer.destination?.takeIf { settings.allowTransfer && !rulesApplied && transfer.mode != TransferMode.NONE }
+        get() = transfer.destination?.takeIf {
+            settings.allowTransfer && canTransfer && !rulesApplied && transfer.mode in transferModes && transfer.mode != TransferMode.NONE
+        }
+
+    val transferModes: List<TransferMode>
+        get() = TransferMode.entries.filter { it != TransferMode.MOVE || canMoveAway }
 
     val activeFileChanges: FileChanges
         get() = if (settings.allowFileChanges && !rulesApplied) fileChanges else FileChanges()
@@ -193,10 +213,20 @@ data class NameCraftUiState(
     val canExecute: Boolean
         get() = !isScanning &&
             !isExecuting &&
+            unfinished == null &&
             !rulesRest &&
             summary.changedCount > 0 &&
             summary.blockingCount == 0
 }
+
+data class UnfinishedTransfer(
+    val kind: TransferKind,
+    val done: Int,
+    val total: Int,
+    val destination: String,
+    /** Why it stopped, when it was not the user. */
+    val reason: String? = null,
+)
 
 /** What the main button does. */
 enum class BatchKind { RENAME, COPY, MOVE, CHANGE }
@@ -248,9 +278,13 @@ class NameCraftController(
         loadPersistedState()
         if (fileSystem.info.isDemoSandbox) {
             loadDemoWorkspace()
+            scope.launch { withContext(Dispatchers.Default) { findUnfinishedTransfer() } }
         } else {
             scope.launch {
-                withContext(Dispatchers.Default) { recoverInterruptedBatch() }
+                withContext(Dispatchers.Default) {
+                    recoverInterruptedBatch()
+                    findUnfinishedTransfer()
+                }
                 reopenLastFolder()
             }
         }
@@ -429,10 +463,10 @@ class NameCraftController(
     }
 
     fun pickDestination() {
-        val changes = fileSystem.fileChanges ?: return
+        val transfers = fileSystem.transfers ?: return
         scope.launch {
             try {
-                val picked = changes.pickDestination()
+                val picked = transfers.pickDestination()
                 _state.update {
                     when {
                         picked != null -> it.copy(transfer = it.transfer.copy(destination = picked), rulesApplied = false)
@@ -576,6 +610,8 @@ class NameCraftController(
                 occupiedNames = source.occupiedNames,
                 sourceNote = source.note,
                 canRenameFolders = source.canRenameFolders,
+                canTransfer = source.canTransfer,
+                canMoveAway = source.canMoveAway,
                 isScanning = false,
                 scannedCount = items.size,
                 rulesApplied = false,
@@ -623,6 +659,8 @@ class NameCraftController(
             items = fileSystem.scanRoot(rootRef, snap.includeSubfolders, onProgress),
             note = snap.sourceNote,
             canRenameFolders = snap.canRenameFolders,
+            canTransfer = snap.canTransfer,
+            canMoveAway = snap.canMoveAway,
         )
         return fileSystem.scanSelection(selection, snap.includeSubfolders, onProgress)
             ?: PickedSource(rootRef, label, emptyList(), selectionRefs = selection)
@@ -875,47 +913,34 @@ class NameCraftController(
         }
         val changes = fileSystem.fileChanges
         val destination = snapshot.activeTransfer
-        val copies = destination != null && snapshot.transfer.mode == TransferMode.COPY
-        launchBatch(total = snapshot.summary.changedCount, fallbackError = "Execution error") { journal, onProgress ->
-            val result = if (destination != null && changes != null) {
-                TransferExecutor.execute(
+        if (destination != null) {
+            startTransfer(snapshot.batchKind, snapshot.summary.changedCount, snapshot) {
+                TransferJob.of(
                     items = snapshot.previewItems,
                     destination = destination,
-                    keepOriginals = copies,
-                    ops = changes,
+                    keepOriginals = snapshot.transfer.mode == TransferMode.COPY,
+                    states = changes,
                     rootLabel = snapshot.rootLabel ?: "",
-                    token = newToken(),
+                    id = newToken(),
                     nowMillis = currentTimeMillis(),
-                    journal = journal,
-                    onProgress = onProgress,
-                )
-            } else {
-                TwoPhaseRenameExecutor.execute(
-                    items = snapshot.previewItems,
-                    ops = fileSystem.renameOperations,
-                    rootLabel = snapshot.rootLabel ?: "",
-                    token = newToken(),
-                    nowMillis = currentTimeMillis(),
-                    journal = journal,
-                    states = changes.takeIf { snapshot.settings.allowFileChanges },
-                    onProgress = onProgress,
                 )
             }
+            return
+        }
+        launchBatch(snapshot.batchKind, total = snapshot.summary.changedCount, fallbackError = "Execution error") { journal, onProgress ->
+            val result = TwoPhaseRenameExecutor.execute(
+                items = snapshot.previewItems,
+                ops = fileSystem.renameOperations,
+                rootLabel = snapshot.rootLabel ?: "",
+                token = newToken(),
+                nowMillis = currentTimeMillis(),
+                journal = journal,
+                states = changes.takeIf { snapshot.settings.allowFileChanges },
+                onProgress = onProgress,
+            )
             val done = result.undoBatch
-            if (copies && result.succeeded > 0) {
-                _state.update { it.copy(rulesApplied = true, manualNames = emptyMap()).afterNumbering(snapshot) }
-            }
             if (done != null) {
-                _state.update { state ->
-                    state.copy(
-                        undoStack = (listOf(done) + state.undoStack).take(state.settings.undoLimit),
-                        selectionRefs = state.selectionRefs?.let { RefRemapper.forward(it, done.mappings) },
-                        excluded = RefRemapper.forward(state.excluded.toList(), done.mappings).toSet(),
-                        manualOrder = state.manualOrder?.let { RefRemapper.forward(it, done.mappings) },
-                        manualNames = emptyMap(),
-                        rulesApplied = true,
-                    ).afterNumbering(snapshot)
-                }
+                _state.update { it.withDone(done).copy(manualNames = emptyMap(), rulesApplied = true).afterNumbering(snapshot) }
             }
             recordResult(
                 result = result,
@@ -929,44 +954,22 @@ class NameCraftController(
     fun undoLastBatch() {
         val snapshot = _state.value
         val batch = snapshot.undoStack.firstOrNull() ?: return
-        if (snapshot.isScanning) return
-        launchBatch(total = batch.mappings.size, fallbackError = "Undo failed") { journal, onProgress ->
-            val changes = fileSystem.fileChanges
-            val result = if (changes != null && batch.mappings.any { it.movedTo != null }) {
-                TransferExecutor.undo(
-                    batch = batch,
-                    ops = changes,
-                    exists = fileSystem.renameOperations::exists,
-                    token = newToken(),
-                    nowMillis = currentTimeMillis(),
-                    journal = journal,
-                    onProgress = onProgress,
-                )
-            } else {
-                TwoPhaseRenameExecutor.undo(
-                    batch = batch,
-                    ops = fileSystem.renameOperations,
-                    token = newToken(),
-                    nowMillis = currentTimeMillis(),
-                    journal = journal,
-                    states = changes,
-                    onProgress = onProgress,
-                )
-            }
-            val remaining = result.undoBatch
-            fun restored(refs: List<String>): List<String> {
-                val original = RefRemapper.backward(refs, batch.mappings)
-                return if (remaining == null) original else RefRemapper.forward(original, remaining.mappings)
-            }
-            _state.update { state ->
-                state.copy(
-                    undoStack = state.undoStack.mapNotNull { if (it.id == batch.id) remaining else it },
-                    selectionRefs = state.selectionRefs?.let(::restored),
-                    excluded = restored(state.excluded.toList()).toSet(),
-                    manualOrder = state.manualOrder?.let(::restored),
-                    rulesApplied = false,
-                )
-            }
+        if (snapshot.isScanning || snapshot.unfinished != null) return
+        if (batch.mappings.any { it.movedTo != null }) {
+            startTransfer(null, batch.mappings.size, snapshot) { TransferJob.undoing(batch, newToken(), currentTimeMillis()) }
+            return
+        }
+        launchBatch(null, total = batch.mappings.size, fallbackError = "Undo failed") { journal, onProgress ->
+            val result = TwoPhaseRenameExecutor.undo(
+                batch = batch,
+                ops = fileSystem.renameOperations,
+                token = newToken(),
+                nowMillis = currentTimeMillis(),
+                journal = journal,
+                states = fileSystem.fileChanges,
+                onProgress = onProgress,
+            )
+            _state.update { it.withUndone(batch, result.undoBatch) }
             recordResult(
                 result = result,
                 message = currentStrings().undoDone(result.succeeded, result.failed, result.skipped),
@@ -974,6 +977,182 @@ class NameCraftController(
                 quiet = !snapshot.settings.showResultMessage && result.failed == 0 && result.skipped == 0,
             )
         }
+    }
+
+    private fun NameCraftUiState.withDone(batch: UndoBatch) = copy(
+        undoStack = (listOf(batch) + undoStack.filterNot { it.id == batch.id }).take(settings.undoLimit),
+        selectionRefs = selectionRefs?.let { RefRemapper.forward(it, batch.mappings) },
+        excluded = RefRemapper.forward(excluded.toList(), batch.mappings).toSet(),
+        manualOrder = manualOrder?.let { RefRemapper.forward(it, batch.mappings) },
+    )
+
+    private fun NameCraftUiState.withUndone(batch: UndoBatch, remaining: UndoBatch?): NameCraftUiState {
+        fun restored(refs: List<String>): List<String> {
+            val original = RefRemapper.backward(refs, batch.mappings)
+            return if (remaining == null) original else RefRemapper.forward(original, remaining.mappings)
+        }
+        return copy(
+            undoStack = undoStack.mapNotNull { if (it.id == batch.id) remaining else it },
+            selectionRefs = selectionRefs?.let(::restored),
+            excluded = restored(excluded.toList()).toSet(),
+            manualOrder = manualOrder?.let(::restored),
+            rulesApplied = false,
+        )
+    }
+
+    /** The screen a transfer was started from; gone when the program was closed since. */
+    private var transferStart: Pair<String, NameCraftUiState>? = null
+
+    private fun startTransfer(kind: BatchKind?, total: Int, snapshot: NameCraftUiState, plan: suspend () -> TransferJob) {
+        val ops = fileSystem.transfers ?: return
+        launchWork(kind, total, canPause = true, fallbackError = "The transfer failed") {
+            // Another window may have left one since this one was opened.
+            findUnfinishedTransfer()
+            if (_state.value.unfinished != null) return@launchWork showBanner(BatchStrings.UNFINISHED_FIRST)
+            val job = plan()
+            val log = storage.openLog(KEY_TRANSFER) ?: throw IllegalStateException(BatchStrings.NO_JOURNAL)
+            runTransfer(job, null, ops, log) {
+                ops.keepAccess(job.refs)
+                it.begin(job)
+                transferStart = job.id to snapshot
+            }
+        }
+    }
+
+    /** Stops after the block being copied. The rest waits for [continueTransfer], also after a restart. */
+    fun pauseTransfer() = _state.update { if (it.isExecuting && it.canPause) it.copy(isPausing = true) else it }
+
+    fun continueTransfer() = resumeTransfer(stops = false)
+
+    /** Keeps what is done and leaves the rest where it is. */
+    fun stopTransfer() = resumeTransfer(stops = true)
+
+    private fun resumeTransfer(stops: Boolean) {
+        val ops = fileSystem.transfers ?: return
+        val unfinished = _state.value.unfinished ?: return
+        val kind = when (unfinished.kind) {
+            TransferKind.COPY -> BatchKind.COPY
+            TransferKind.MOVE -> BatchKind.MOVE
+            TransferKind.UNDO -> null
+        }
+        launchWork(kind, unfinished.total, canPause = !stops, fallbackError = "The transfer failed") {
+            val (job, steps) = storage.readLeftoverLog(KEY_TRANSFER)?.let(TransferJournal::read) ?: return@launchWork findUnfinishedTransfer()
+            try {
+                ops.regainAccess(job.refs)
+            } catch (e: Throwable) {
+                if (!stops) throw e
+            }
+            val log = storage.openLog(KEY_TRANSFER, keep = true) ?: throw IllegalStateException(BatchStrings.NO_JOURNAL)
+            runTransfer(job, steps, ops, log, stops)
+        }
+    }
+
+    private suspend fun runTransfer(
+        job: TransferJob,
+        steps: List<TransferStep?>?,
+        ops: TransferOperations,
+        log: AppendLog,
+        stops: Boolean = false,
+        prepare: suspend (TransferJournal) -> Unit = {},
+    ) {
+        var isClosed = false
+        try {
+            val journal = TransferJournal(log)
+            prepare(journal)
+            val runner = TransferRunner(
+                job = job,
+                ops = ops,
+                journal = journal,
+                states = fileSystem.fileChanges,
+                nowMillis = currentTimeMillis(),
+                earlier = steps,
+                isPaused = { !stops && _state.value.isPausing },
+                onProgress = { done, all, part -> _state.update { it.copy(executionDone = done, executionTotal = all, executionPart = part) } },
+            )
+            if (stops) runner.stop() else runner.run()
+            val result = runner.result()
+            if (runner.isComplete) {
+                val isStored = concludeTransfer(job, result)
+                recordResult(
+                    result = result,
+                    message = BatchStrings.transferred(job.kind, result.succeeded, result.failed, result.skipped, stops),
+                    offersUndo = job.kind == TransferKind.MOVE && result.undoBatch != null,
+                    quiet = !_state.value.settings.showResultMessage && result.failed == 0 && result.skipped == 0,
+                )
+                isClosed = true
+                if (isStored) {
+                    log.discard()
+                    ops.releaseAccess(job.refs)
+                } else log.close()
+                _state.update { it.copy(unfinished = null) }
+            } else {
+                _state.update {
+                    it.copy(
+                        activityLog = (result.logs + it.activityLog).take(MAX_LOG_ENTRIES),
+                        unfinished = UnfinishedTransfer(
+                            job.kind, result.succeeded + result.failed + result.skipped, job.entries.size, job.destinationLabel, runner.interruption,
+                        ),
+                    )
+                }
+            }
+        } finally {
+            if (!isClosed) runCatching { log.close() }
+        }
+    }
+
+    /** Hands a completed transfer over to the undo history. Returns whether that is stored. */
+    private fun concludeTransfer(job: TransferJob, result: ExecutionResult): Boolean {
+        val start = transferStart?.takeIf { it.first == job.id }?.second
+        transferStart = null
+        val done = result.undoBatch
+        _state.update { state ->
+            when {
+                job.kind == TransferKind.UNDO && job.undo != null -> {
+                    // A browser forgets the history with the page; what is left can still be undone.
+                    val known = if (state.undoStack.any { it.id == job.undo.id }) state else state.copy(undoStack = listOf(job.undo) + state.undoStack)
+                    known.withUndone(job.undo, done)
+                }
+                done != null -> state.withDone(done)
+                else -> state
+            }.let {
+                if (job.kind == TransferKind.UNDO || start == null || result.succeeded == 0) it
+                else it.copy(manualNames = emptyMap(), rulesApplied = true).afterNumbering(start)
+            }
+        }
+        return persistUndoHistory()
+    }
+
+    /** Looks for a transfer that a closed or crashed program has left, and offers to go on with it. */
+    private suspend fun findUnfinishedTransfer() = recovery.withLock {
+        if (fileSystem.transfers == null) return@withLock
+        val lines = storage.readLeftoverLog(KEY_TRANSFER)
+        if (lines == null) {
+            _state.update { it.copy(unfinished = null) }
+            return@withLock
+        }
+        val found = TransferJournal.read(lines)
+        val settled = found?.second?.count { it?.state?.isSettled == true } ?: 0
+        if (found != null && settled < found.first.entries.size) {
+            _state.update {
+                val reason = it.unfinished?.reason
+                it.copy(unfinished = UnfinishedTransfer(found.first.kind, settled, found.first.entries.size, found.first.destinationLabel, reason))
+            }
+            return@withLock
+        }
+        if (found != null) {
+            // Only the undo history was still missing.
+            val (job, steps) = found
+            val result = TransferRunner(job, fileSystem.transfers!!, TransferJournal(NoLog), null, currentTimeMillis(), steps).result()
+            if (!concludeTransfer(job, result)) return@withLock
+        }
+        storage.deleteLeftoverLog(KEY_TRANSFER)
+        _state.update { it.copy(unfinished = null) }
+    }
+
+    private object NoLog : AppendLog {
+        override suspend fun append(line: String, durable: Boolean) = Unit
+        override suspend fun close() = Unit
+        override suspend fun discard() = Unit
     }
 
     private fun newToken() = "${currentTimeMillis()}_${ruleIdCounter++}"
@@ -1007,31 +1186,43 @@ class NameCraftController(
      * the undo history that replaces it is stored.
      */
     private fun launchBatch(
+        kind: BatchKind?,
         total: Int,
         fallbackError: String,
         run: suspend (RenameJournal, onProgress: (Int, Int) -> Unit) -> Unit,
-    ) {
+    ) = launchWork(kind, total, canPause = false, fallbackError) {
+        recoverInterruptedBatch()
+        // Files in a browser cannot be found again once the page is closed.
+        val log = if (fileSystem.info.isDemoSandbox) null else storage.openLog(KEY_JOURNAL)
+        var isStored = false
+        try {
+            run(log?.let(::LogRenameJournal) ?: RenameJournal.None) { done, all ->
+                _state.update { it.copy(executionDone = done, executionTotal = all) }
+            }
+            isStored = persistUndoHistory()
+        } finally {
+            runCatching { if (isStored) log?.discard() else log?.close() }
+        }
+    }
+
+    /** Runs [work] to its end, whatever happens to the window, and then reads the folder again. */
+    private fun launchWork(kind: BatchKind?, total: Int, canPause: Boolean, fallbackError: String, work: suspend () -> Unit) {
         // Claimed before launching, so a double click cannot start two batches.
         var claimed = false
         _state.update {
             claimed = !it.isExecuting
             if (it.isExecuting) it
-            else it.copy(isExecuting = true, executionDone = 0, executionTotal = total, statusBanner = null)
+            else it.copy(
+                isExecuting = true, executionKind = kind, executionDone = 0, executionTotal = total, executionPart = 0f,
+                canPause = canPause, isPausing = false, statusBanner = null,
+            )
         }
         if (!claimed) return
 
         scope.launch(NonCancellable + Dispatchers.Default) {
-            var log: AppendLog? = null
             try {
-                recoverInterruptedBatch()
-                log = storage.openLog(KEY_JOURNAL)
-                run(log?.let(::LogRenameJournal) ?: RenameJournal.None) { done, all ->
-                    _state.update { it.copy(executionDone = done, executionTotal = all) }
-                }
-                if (persistUndoHistory()) log?.discard() else log?.close()
-                log = null
+                work()
             } catch (e: Throwable) {
-                runCatching { log?.close() }
                 val message = e.message ?: fallbackError
                 val entry = ActivityLogEntry(
                     id = "${newToken()}_fatal",
@@ -1044,14 +1235,16 @@ class NameCraftController(
                 _state.update { it.copy(activityLog = listOf(entry) + it.activityLog) }
                 showBanner(message)
                 recoverInterruptedBatch()
+                findUnfinishedTransfer()
             }
 
             try {
                 val source = rescanCurrentSource()
-                val taken = _state.value.transfer.destination?.let { fileSystem.fileChanges?.namesIn(it.ref) }
+                val taken = _state.value.transfer.destination?.let { fileSystem.transfers?.namesIn(it.ref) }
                 _state.update {
                     it.copy(
                         isExecuting = false,
+                        isPausing = false,
                         transfer = if (taken == null) it.transfer
                         else it.transfer.copy(destination = it.transfer.destination?.copy(takenNames = taken)),
                         allItems = source?.items?.arranged() ?: it.allItems,
@@ -1059,7 +1252,7 @@ class NameCraftController(
                     ).withOutdatedPreview()
                 }
             } catch (e: Throwable) {
-                _state.update { it.copy(isExecuting = false).withOutdatedPreview() }
+                _state.update { it.copy(isExecuting = false, isPausing = false).withOutdatedPreview() }
                 showBanner(e.message ?: "Rescan failed", offersUndo = _state.value.bannerOffersUndo)
             }
             // Back to the UI scope, which owns the preview job.
@@ -1075,6 +1268,7 @@ class NameCraftController(
      * are left alone until the user decides, since their drive may not even be connected.
      */
     private suspend fun recoverInterruptedBatch() = recovery.withLock {
+        if (fileSystem.info.isDemoSandbox) return@withLock
         val lines = storage.readLeftoverLog(KEY_JOURNAL) ?: return@withLock
         val batch = JournalRecovery.recover(lines, fileSystem.renameOperations)
         if (batch != null) {
@@ -1194,6 +1388,7 @@ class NameCraftController(
         private const val KEY_PRESETS_BACKUP = "presets_unreadable"
         private const val KEY_UNDO = "undo_history"
         private const val KEY_JOURNAL = "rename_journal"
+        private const val KEY_TRANSFER = "transfer_journal"
         private const val MAX_LOG_ENTRIES = 5_000
         private const val DETAILS_AT_ONCE = 16
         private const val PREVIEW_DEBOUNCE_MS = 45L

@@ -1,15 +1,26 @@
 package com.namecraft
 
 import androidx.compose.ui.geometry.Offset
+import com.namecraft.engine.TransferEntry
+import com.namecraft.engine.TransferJob
+import com.namecraft.engine.TransferJournal
+import com.namecraft.engine.TransferKind
+import com.namecraft.engine.TransferState
+import com.namecraft.engine.TransferStep
 import com.namecraft.model.EditorMode
 import com.namecraft.model.InsertRule
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.TimeSource
+import com.namecraft.platform.DesktopStorage
 import com.namecraft.state.RuleKind
+import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** The screens of everything beyond plain rules. */
 class UiFeaturesTest : UiRenderTest() {
@@ -74,5 +85,30 @@ class UiFeaturesTest : UiRenderTest() {
         render("extra-advanced", c, height = 1300)
         c.setThemeMode(ThemeMode.DARK)
         render("extra-advanced-dark", c, height = 1300)
+    }
+
+    @Test
+    fun anInterruptedTransferIsOfferedAgain() = runBlocking {
+        val storage = DesktopStorage(File(root, "left"))
+        val job = TransferJob(
+            "1", 1L, TransferKind.MOVE, "Holiday 2026", "Backup 2026",
+            List(40) { TransferEntry("/w/$it", "$it", "/w", "/b", "$it") },
+        )
+        val log = storage.openLog("transfer_journal")!!
+        TransferJournal(log).begin(job)
+        repeat(12) { TransferJournal(log).mark(TransferStep(it, TransferState.DONE, "/b/$it")) }
+        log.close()
+        val c = controller("left")
+        withTimeout(5_000) { c.state.first { it.unfinished != null } }
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.loadSample()
+        c.updateSimpleConfig { it.copy(prefix = "p_") }
+        c.settle()
+        assertEquals(12, c.state.value.unfinished?.done)
+        assertFalse(c.state.value.canExecute)
+        render("unfinished", c)
+        render("unfinished-narrow", c, width = 400, height = 780, clicks = listOf(Offset(300f, 740f)))
+        c.setThemeMode(ThemeMode.DARK)
+        render("unfinished-dark", c)
     }
 }

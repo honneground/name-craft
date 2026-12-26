@@ -4,6 +4,7 @@ import com.namecraft.engine.DetailsReader
 import com.namecraft.engine.FileChangeOperations
 import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
+import com.namecraft.engine.TransferOperations
 import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
 import java.io.File
@@ -93,12 +94,15 @@ class DesktopFileSystem : PlatformFileSystem {
         supportsDragAndDrop = true,
         supportsFilePicking = true,
         canChangeFiles = true,
+        canTransfer = true,
         canChangeWindowsAttributes = isWindows,
     )
 
     override val renameOperations: RenameOperations = DesktopRenameOperations()
 
-    override val fileChanges: FileChangeOperations = DesktopFileChanges {
+    override val fileChanges: FileChangeOperations = DesktopFileChanges()
+
+    override val transfers: TransferOperations = DesktopTransfers {
         chooseOnEdt(directoriesOnly = true, multiSelection = false, title = "Select the folder to put them in").firstOrNull()?.toPath()
     }
 

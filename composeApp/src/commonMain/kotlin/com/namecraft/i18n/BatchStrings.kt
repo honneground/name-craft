@@ -1,5 +1,6 @@
 package com.namecraft.i18n
 
+import com.namecraft.engine.TransferKind
 import com.namecraft.state.BatchKind
 
 /** Copy around the list of items and what happens to them. */
@@ -22,7 +23,8 @@ object BatchStrings {
 
     fun button(kind: BatchKind, count: Int) = if (count == 0) verb(kind) else "${verb(kind)} ${items(count)}"
 
-    fun running(kind: BatchKind, done: Int, total: Int) = when (kind) {
+    fun running(kind: BatchKind?, done: Int, total: Int) = when (kind) {
+        null -> "Undoing… $done / $total"
         BatchKind.RENAME -> "Renaming… $done / $total"
         BatchKind.COPY -> "Copying… $done / $total"
         BatchKind.MOVE -> "Moving… $done / $total"
@@ -32,6 +34,35 @@ object BatchStrings {
     fun done(kind: BatchKind, succeeded: Int, failed: Int) =
         if (failed == 0) "${past(kind)} ${items(succeeded)}"
         else "${past(kind)} ${items(succeeded)}, $failed failed. See the activity log."
+
+    fun transferred(kind: TransferKind, succeeded: Int, failed: Int, left: Int, stopped: Boolean): String {
+        val done = when (kind) {
+            TransferKind.COPY -> "Copied"
+            TransferKind.MOVE -> "Moved"
+            TransferKind.UNDO -> "Moved back"
+        } + " " + items(succeeded)
+        return listOfNotNull(
+            done,
+            "$failed failed".takeIf { failed > 0 },
+            (if (stopped) "$left left where they were" else "$left skipped").takeIf { left > 0 },
+        ).joinToString(", ") + if (failed > 0) ". See the activity log." else ""
+    }
+
+    const val PAUSE = "Pause"
+    const val PAUSING = "Pausing…"
+    const val CONTINUE = "Continue"
+    const val STOP_HERE = "Stop here"
+    fun unfinishedTitle(kind: TransferKind, destination: String) = when (kind) {
+        TransferKind.COPY -> "Copying to \"$destination\" is not finished"
+        TransferKind.MOVE -> "Moving to \"$destination\" is not finished"
+        TransferKind.UNDO -> "Moving back to \"$destination\" is not finished"
+    }
+    fun unfinishedBody(done: Int, total: Int, reason: String?) =
+        "$done of $total done." + (if (reason == null) "" else " $reason.") + " Continue where it stopped, or stop here and leave the rest where it is."
+    const val UNFINISHED_FIRST = "Finish or stop the interrupted transfer first."
+    const val NO_JOURNAL = "Progress cannot be saved on this device, so nothing was started."
+    const val SAMPLES_STAY = "Open a folder to use this. The samples only exist on this page."
+    const val ONLY_COPIES = "Files added one by one can only be copied. Open their folder to move them."
 
     fun confirmTitle(kind: BatchKind, count: Int) = "${verb(kind)} ${items(count)}?"
 

@@ -65,25 +65,25 @@ class DesktopStorage(configDirOverride: File? = null) : PlatformStorage {
         }
     }
 
-    override fun openLog(key: String): AppendLog? {
+    override suspend fun openLog(key: String, keep: Boolean): AppendLog? {
         val lock = try {
             lockLog(key)
         } catch (_: IOException) {
             return null
         } ?: throw LogBusyException()
         return try {
-            FileAppendLog(logFile(key), lock)
+            FileAppendLog(logFile(key), keep, lock)
         } catch (_: IOException) {
             lock.close()
             null
         }
     }
 
-    override fun readLeftoverLog(key: String): List<String>? = ifUnused(key) { file ->
+    override suspend fun readLeftoverLog(key: String): List<String>? = ifUnused(key) { file ->
         if (file.isFile) file.readLines(Charsets.UTF_8) else null
     }
 
-    override fun deleteLeftoverLog(key: String) {
+    override suspend fun deleteLeftoverLog(key: String) {
         ifUnused(key) { it.delete() }
     }
 
@@ -114,17 +114,25 @@ class DesktopStorage(configDirOverride: File? = null) : PlatformStorage {
         return channel
     }
 
-    private class FileAppendLog(private val file: File, private val lock: Closeable) : AppendLog {
-        private val out = FileOutputStream(file)
+    private class FileAppendLog(private val file: File, keep: Boolean, private val lock: Closeable) : AppendLog {
+        private val out = FileOutputStream(file, keep)
 
-        override fun append(line: String) = out.write((line + "\n").toByteArray(Charsets.UTF_8))
+        init {
+            // The last line may have been cut off.
+            if (keep) out.write('\n'.code)
+        }
 
-        override fun close() {
+        override suspend fun append(line: String, durable: Boolean) {
+            out.write((line + "\n").toByteArray(Charsets.UTF_8))
+            if (durable) out.fd.sync()
+        }
+
+        override suspend fun close() {
             out.close()
             lock.close()
         }
 
-        override fun discard() {
+        override suspend fun discard() {
             out.close()
             file.delete()
             lock.close()

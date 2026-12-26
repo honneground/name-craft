@@ -2,6 +2,7 @@ package com.namecraft.platform
 
 import com.namecraft.engine.FileChangeOperations
 import com.namecraft.engine.RenameOperations
+import com.namecraft.engine.TransferOperations
 import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
 
@@ -20,8 +21,10 @@ data class PlatformInfo(
     /** False where the system offers no access to folders and only samples can be shown. */
     val canOpenFolders: Boolean = true,
     val restrictionNote: String? = null,
-    /** Whether dates, attributes and other folders are within reach. */
+    /** Whether dates and attributes can be changed. */
     val canChangeFiles: Boolean = false,
+    /** Whether files can go to another folder. */
+    val canTransfer: Boolean = false,
     val canChangeWindowsAttributes: Boolean = false,
 )
 
@@ -40,14 +43,21 @@ data class PickedSource(
     val note: String? = null,
     /** Some systems can only rename files. */
     val canRenameFolders: Boolean = true,
+    /** Samples cannot leave their page. */
+    val canTransfer: Boolean = true,
+    /** False where files could not be moved back, because their folder is not known. */
+    val canMoveAway: Boolean = true,
 )
 
 interface PlatformFileSystem {
     val info: PlatformInfo
     val renameOperations: RenameOperations
 
-    /** Null where files can be renamed but not changed in other ways. */
+    /** Null where dates and attributes cannot be changed. */
     val fileChanges: FileChangeOperations? get() = null
+
+    /** Null where files have to stay in their folder. */
+    val transfers: TransferOperations? get() = null
 
     /** What is written inside the file [item]; null when there is nothing or it cannot be read. */
     suspend fun readDetails(item: FileItem): FileDetails? = null
@@ -80,17 +90,20 @@ interface PlatformFileSystem {
 
 /** Append-only log that is exclusively owned by one running batch. */
 interface AppendLog {
-    /** Hands [line] to the operating system before returning, so it survives a process crash. */
-    fun append(line: String)
+    /**
+     * Hands [line] to the operating system before returning, so it survives a process crash. A
+     * [durable] line is on the disk by then and survives a power cut too.
+     */
+    suspend fun append(line: String, durable: Boolean = false)
 
     /** Releases ownership and keeps the content for recovery. */
-    fun close()
+    suspend fun close()
 
     /** Releases ownership and deletes the content. */
-    fun discard()
+    suspend fun discard()
 }
 
-class LogBusyException : Exception("Another Name Craft window is renaming files right now. Try again when it is done.")
+class LogBusyException : Exception("Another Name Craft window is working on files right now. Try again when it is done.")
 
 interface PlatformStorage {
     fun readText(key: String): String?
@@ -98,12 +111,15 @@ interface PlatformStorage {
     /** Replaces the value atomically. Returns false when it could not be stored. */
     fun writeText(key: String, value: String): Boolean
 
-    /** Starts an empty log. Returns null when unsupported or unavailable; throws [LogBusyException]. */
-    fun openLog(key: String): AppendLog? = null
+    /**
+     * Starts an empty log, or adds to the one that is there when [keep] is set. Returns null when
+     * unsupported or unavailable; throws [LogBusyException].
+     */
+    suspend fun openLog(key: String, keep: Boolean = false): AppendLog? = null
 
     /** Lines of a log left behind by a dead process; null when there is none or it is in use. */
-    fun readLeftoverLog(key: String): List<String>? = null
-    fun deleteLeftoverLog(key: String) = Unit
+    suspend fun readLeftoverLog(key: String): List<String>? = null
+    suspend fun deleteLeftoverLog(key: String) = Unit
 
     fun copyToClipboard(text: String)
 }

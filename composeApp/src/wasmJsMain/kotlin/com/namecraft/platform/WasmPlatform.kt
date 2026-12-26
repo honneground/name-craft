@@ -2,6 +2,7 @@ package com.namecraft.platform
 
 import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
+import com.namecraft.engine.TransferOperations
 import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
 import kotlinx.browser.window
@@ -79,7 +80,10 @@ class WasmFileSystem : PlatformFileSystem {
         supportsFilePicking = false,
         isDemoSandbox = true,
         canOpenFolders = localFolders.isSupported,
+        canTransfer = localFolders.isSupported,
     )
+
+    override val transfers: TransferOperations? = if (localFolders.isSupported) WebTransfers(localFolders) else null
 
     private val sample = VirtualRenameOperations(nodes)
 
@@ -132,6 +136,7 @@ class WasmFileSystem : PlatformFileSystem {
         return PickedSource(
             rootRef = SAMPLE_ROOT,
             label = "Sample Workspace",
+            canTransfer = false,
             items = nodes.values
                 .filter { includeSubfolders || it.depth == 0 }
                 .sortedWith(NaturalOrder.fileItems),
@@ -178,6 +183,10 @@ class WasmStorage : PlatformStorage {
         // Storage quota or private browsing restriction.
         false
     }
+
+    override suspend fun openLog(key: String, keep: Boolean) = WebDatabase.openLog(key, keep)
+    override suspend fun readLeftoverLog(key: String) = WebDatabase.readLeftoverLog(key)
+    override suspend fun deleteLeftoverLog(key: String) = WebDatabase.deleteLeftoverLog(key)
 
     override fun copyToClipboard(text: String) {
         try {

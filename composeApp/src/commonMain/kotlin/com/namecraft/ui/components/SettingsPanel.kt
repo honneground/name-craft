@@ -41,12 +41,12 @@ fun SettingsPanel(
     initialTab: SettingsTab = SettingsTab.RENAMING,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    OptionsSheet(LocalAppStrings.current.settings, SettingsTab.entries.filter { it != SettingsTab.ADVANCED || platform.canChangeFiles }, tab, { tab = it }, { it.title }, onClose, modifier) {
+    OptionsSheet(LocalAppStrings.current.settings, SettingsTab.entries.filter { it != SettingsTab.ADVANCED || platform.canChangeFiles || platform.canTransfer }, tab, { tab = it }, { it.title }, onClose, modifier) {
         when (tab) {
             SettingsTab.RENAMING -> RenamingPage(settings, onChange)
             SettingsTab.ORDER -> OrderPage(settings, onChange)
             SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset)
-            SettingsTab.ADVANCED -> AdvancedPage(settings, onChange)
+            SettingsTab.ADVANCED -> AdvancedPage(settings, platform, onChange)
         }
     }
 }
@@ -105,13 +105,17 @@ private fun OrderPage(settings: AppSettings, onChange: ((AppSettings) -> AppSett
 }
 
 @Composable
-private fun AdvancedPage(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+private fun AdvancedPage(settings: AppSettings, platform: PlatformInfo, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     SettingsGroup(null) {
-        SwitchSetting(SettingsStrings.FILE_CHANGES, SettingsStrings.FILE_CHANGES_HINT, settings.allowFileChanges) { v ->
-            onChange { it.copy(allowFileChanges = v) }
+        if (platform.canChangeFiles) {
+            SwitchSetting(SettingsStrings.FILE_CHANGES, SettingsStrings.FILE_CHANGES_HINT, settings.allowFileChanges) { v ->
+                onChange { it.copy(allowFileChanges = v) }
+            }
         }
-        SwitchSetting(SettingsStrings.TRANSFER, SettingsStrings.TRANSFER_HINT, settings.allowTransfer) { v ->
-            onChange { it.copy(allowTransfer = v) }
+        if (platform.canTransfer) {
+            SwitchSetting(SettingsStrings.TRANSFER, SettingsStrings.TRANSFER_HINT, settings.allowTransfer) { v ->
+                onChange { it.copy(allowTransfer = v) }
+            }
         }
     }
     HintText(SettingsStrings.ADVANCED_NOTE, Modifier.padding(horizontal = LocalUi.current.inset))

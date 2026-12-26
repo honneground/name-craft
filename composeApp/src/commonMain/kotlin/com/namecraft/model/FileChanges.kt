@@ -12,6 +12,7 @@ data class FileState(
 )
 
 /** The parts of a [FileState] that change; null leaves one as it is. */
+@Serializable
 data class StateChange(
     val modifiedMillis: Long? = null,
     val createdMillis: Long? = null,

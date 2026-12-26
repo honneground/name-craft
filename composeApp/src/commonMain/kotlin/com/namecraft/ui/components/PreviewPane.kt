@@ -161,6 +161,7 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
                 }
             }
             Progress(state, controller)
+            Unfinished(state, controller)
             if (hasActions) ActionBar(state, controller, isWide)
         }
     }
@@ -682,7 +683,8 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = when {
-                    state.isExecuting -> BatchStrings.running(state.batchKind, state.executionDone, state.executionTotal)
+                    state.isPausing -> BatchStrings.PAUSING
+                    state.isExecuting -> BatchStrings.running(state.executionKind, state.executionDone, state.executionTotal)
                     state.isScanning -> s.scanningLabel(state.scannedCount)
                     else -> BatchStrings.readingDetails(state.detailsDone, state.detailsTotal)
                 },
@@ -690,7 +692,7 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
             )
             val bar = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
             if (state.isExecuting || (isReading && !state.isScanning)) {
-                val done = if (state.isExecuting) state.executionDone.toFloat() / state.executionTotal.coerceAtLeast(1)
+                val done = if (state.isExecuting) (state.executionDone + state.executionPart) / state.executionTotal.coerceAtLeast(1)
                 else state.detailsDone.toFloat() / state.detailsTotal
                 LinearProgressIndicator(progress = { done.coerceIn(0f, 1f) }, modifier = bar)
             } else {
@@ -698,6 +700,42 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
             }
         }
         if (state.isScanning) AppButton(s.cancel, controller::cancelScan, kind = ButtonKind.PLAIN)
+        if (state.isExecuting && state.canPause) {
+            AppButton(BatchStrings.PAUSE, controller::pauseTransfer, kind = ButtonKind.PLAIN, enabled = !state.isPausing)
+        }
+    }
+}
+
+/** Stays until the user decides, since files may be waiting in two places. */
+@Composable
+private fun Unfinished(state: NameCraftUiState, controller: NameCraftController) {
+    val unfinished = state.unfinished ?: return
+    if (state.isExecuting) return
+    val ui = LocalUi.current
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = ui.gap)
+            .clip(ui.shapes.card)
+            .background(colors.secondaryContainer)
+            .padding(horizontal = ui.inset, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            BatchStrings.unfinishedTitle(unfinished.kind, unfinished.destination),
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.onSecondaryContainer,
+        )
+        Text(
+            BatchStrings.unfinishedBody(unfinished.done, unfinished.total, unfinished.reason),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSecondaryContainer,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
+            AppButton(BatchStrings.CONTINUE, controller::continueTransfer, kind = ButtonKind.PRIMARY, enabled = !state.isScanning)
+            AppButton(BatchStrings.STOP_HERE, controller::stopTransfer, kind = ButtonKind.PLAIN, enabled = !state.isScanning)
+        }
     }
 }
 
@@ -705,7 +743,7 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
 private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, isWide: Boolean) {
     val s = LocalAppStrings.current
     val ui = LocalUi.current
-    val idle = !state.isExecuting && !state.isScanning
+    val idle = !state.isExecuting && !state.isScanning && state.unfinished == null
     val buttons: @Composable RowScope.() -> Unit = {
         val grow = if (isWide) Modifier else Modifier.weight(1f)
         if (state.undoStack.isNotEmpty()) {

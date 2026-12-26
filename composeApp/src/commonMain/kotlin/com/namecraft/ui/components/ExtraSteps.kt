@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,18 +27,19 @@ import com.namecraft.ui.theme.LocalUi
 /** What else happens to the items, for those who switched the advanced features on. */
 @Composable
 internal fun ExtraSteps(state: NameCraftUiState, controller: NameCraftController) {
-    if (!state.platformInfo.canChangeFiles) return
-    if (state.settings.allowTransfer) TransferStep(state, controller)
-    if (state.settings.allowFileChanges) ChangeStep(state, controller)
+    if (state.platformInfo.canTransfer && state.settings.allowTransfer) TransferStep(state, controller)
+    if (state.platformInfo.canChangeFiles && state.settings.allowFileChanges) ChangeStep(state, controller)
 }
 
 @Composable
 private fun TransferStep(state: NameCraftUiState, controller: NameCraftController) {
     val transfer = state.transfer
-    Section(BatchStrings.TRANSFER, icon = Icons.Rounded.DriveFileMove) {
+    Section(BatchStrings.TRANSFER, icon = Icons.AutoMirrored.Rounded.DriveFileMove) {
+        if (!state.canTransfer) return@Section HintText(BatchStrings.SAMPLES_STAY)
+        val mode = transfer.mode.takeIf { it in state.transferModes } ?: TransferMode.NONE
         Segmented(
-            options = TransferMode.entries,
-            selected = transfer.mode,
+            options = state.transferModes,
+            selected = mode,
             onSelect = controller::setTransferMode,
             labelOf = {
                 when (it) {
@@ -49,7 +50,8 @@ private fun TransferStep(state: NameCraftUiState, controller: NameCraftControlle
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        if (transfer.mode == TransferMode.NONE) return@Section
+        if (!state.canMoveAway) HintText(BatchStrings.ONLY_COPIES)
+        if (mode == TransferMode.NONE) return@Section
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LocalUi.current.gap)) {
             Column(Modifier.weight(1f)) {
                 FieldLabel(BatchStrings.DESTINATION)

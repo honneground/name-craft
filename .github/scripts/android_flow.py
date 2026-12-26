@@ -82,8 +82,8 @@ def press(label, seconds=40):
     tap(node)
 
 
-def files():
-    return sorted(shell(f"ls {FOLDER}").split())
+def files(folder=None):
+    return sorted(shell(f"ls {folder or FOLDER}").split())
 
 
 def expect(names):
@@ -116,38 +116,45 @@ snap("start")
 
 if find(lambda t: t == "Preview", 40) is None:
     fail("the app did not start")
-press("Open folder")
-# The first start of the picker can take a while on an emulator.
-if find(lambda t: t in ("Documents", "Show roots"), 60) is None:
-    fail("the system folder picker did not open")
-snap("picker")
-# The picker may open anywhere; go through the storage root when the folder is not in sight.
-if find(lambda t: t == "Documents", 8) is None:
-    drawer = find(lambda t: t == "Show roots", 5)
-    if drawer is None:
+
+
+def choose(name):
+    """Goes through the system's folder picker, which is open or about to be."""
+    # The first start of the picker can take a while on an emulator.
+    if find(lambda t: t in ("Documents", "Show roots"), 60) is None:
         fail("the system folder picker did not open")
-    tap(drawer)
-    root = find(lambda t: "sdk" in t.lower() or "internal" in t.lower() or "android" in t.lower(), 5)
-    if root is None:
-        fail("no storage in the folder picker")
-    tap(root)
-for attempt in range(3):
-    press("Documents")
-    # The list may still move while it loads, so the tap can miss.
-    if find(lambda t: t == "NcTest", 10) is not None:
-        break
-press("NcTest")
-snap("folder")
-confirm = find(lambda t: t.lower() in ("use this folder", "allow access to \"nctest\"", "select"), 10)
-if confirm is None:
-    fail("the folder cannot be chosen")
-tap(confirm)
-time.sleep(1)
-snap("consent")
-allow = find(lambda t: t.lower() == "allow", 5)
-if allow is not None:
-    tap(allow)
-snap("chosen")
+    snap("picker")
+    # The picker may open anywhere; go through the storage root when the folder is not in sight.
+    if find(lambda t: t == "Documents", 8) is None:
+        drawer = find(lambda t: t == "Show roots", 5)
+        if drawer is None:
+            fail("the system folder picker did not open")
+        tap(drawer)
+        root = find(lambda t: "sdk" in t.lower() or "internal" in t.lower() or "android" in t.lower(), 5)
+        if root is None:
+            fail("no storage in the folder picker")
+        tap(root)
+    for attempt in range(3):
+        press("Documents")
+        # The list may still move while it loads, so the tap can miss.
+        if find(lambda t: t == name, 10) is not None:
+            break
+    press(name)
+    snap("folder")
+    confirm = find(lambda t: t.lower() in ("use this folder", f"allow access to \"{name.lower()}\"", "select"), 10)
+    if confirm is None:
+        fail("the folder cannot be chosen")
+    tap(confirm)
+    time.sleep(1)
+    snap("consent")
+    allow = find(lambda t: t.lower() == "allow", 5)
+    if allow is not None:
+        tap(allow)
+    snap("chosen")
+
+
+press("Open folder")
+choose("NcTest")
 if find(lambda t: "IMG_1" in t) is None:
     fail("the files are not listed")
 snap("opened")
@@ -207,6 +214,98 @@ print("storage:", files())
 press("Undo")
 expect(ORIGINAL)
 shell("settings put system font_scale 1.0")
+time.sleep(4)
+
+
+# Moving to another folder, with the app killed in the middle.
+def checksums(folder):
+    return {line.split()[1].split("/")[-1]: line.split()[0] for line in shell(f"md5sum {folder}/* 2>/dev/null", check=False).splitlines()}
+
+
+def scroll_to(label):
+    for _ in range(12):
+        node = find(lambda t: t == label, 1)
+        if node is not None:
+            return node
+        shell("input swipe 500 1500 500 900 300")
+        time.sleep(1)
+    fail(f"'{label}' is not on the screen")
+
+
+FROM, TO = "/sdcard/Documents/NcFrom", "/sdcard/Documents/NcTo"
+COUNT = 40
+shell(f"rm -rf {FROM} {TO}; mkdir -p {FROM} {TO}; echo theirs > {TO}/mine.txt")
+shell(f"for i in $(seq 1 {COUNT}); do dd if=/dev/urandom of={FROM}/v$i.bin bs=1048576 count=3 2>/dev/null; done")
+before = checksums(FROM)
+if len(before) != COUNT:
+    fail(f"only {len(before)} test files")
+press("More")
+press("Settings")
+press("Advanced")
+snap("advanced")
+switch = find(lambda t: t == "Copy or move to another folder")
+if switch is None:
+    fail("there is no switch for transfers")
+tap(switch)
+snap("switched")
+shell("input keyevent KEYCODE_BACK")
+time.sleep(1)
+press("Open folder")
+choose("NcFrom")
+if find(lambda t: t.startswith("v1.bin")) is None:
+    fail("the files to move are not listed")
+press("Rules")
+tap(scroll_to("Copy" if os.environ.get("NC_COPY") else "Move"))
+choose("NcTo")
+snap("destination")
+
+
+def start_and_kill(mode):
+    """Starts the batch, kills the app once some files are there, and checks what is left."""
+    press("Preview")
+    button = find(lambda t: t.startswith(f"{mode} {COUNT}"))
+    if button is None:
+        fail(f"the button does not offer to {mode.lower()} {COUNT} items")
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", button.get("bounds")))
+    # All in one shell command, since each call takes longer than several files do.
+    print(shell(
+        f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}; n=0; while [ $n -lt 2000 ]; do n=$((n+1)); "
+        f"if [ $(ls {TO} | wc -l) -ge 8 ]; then am force-stop {APP}; break; fi; done; ls {TO} | wc -l"
+    ).strip(), "files there when the app was killed")
+    left, there = checksums(FROM), checksums(TO)
+    print("After the kill:", len(left), "here,", len(there), "there")
+    everything = set(left.values()) | set(there.values())
+    if not set(before.values()) <= everything:
+        fail("a file is lost")
+    for name, checksum in there.items():
+        if name != "mine.txt" and not name.startswith("__nc_part_") and before.get(name) != checksum:
+            fail(f"{name} is damaged")
+    if mode == "Move" and not left:
+        print("NOTE: everything had moved before the kill")
+    return left, there
+
+
+start_and_kill("Copy" if os.environ.get("NC_COPY") else "Move")
+shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")
+time.sleep(4)
+if find(lambda t: t == "Continue", 15) is None:
+    press("Preview")
+snap("unfinished")
+if find(lambda t: t == "Continue", 5) is not None:
+    press("Continue")
+for _ in range(60):
+    there = checksums(TO)
+    if set(before) <= set(there) and find(lambda t: t == "Continue", 1) is None:
+        break
+    time.sleep(1)
+time.sleep(3)
+there, left = checksums(TO), checksums(FROM)
+snap("continued")
+if any(there.get(name) != checksum for name, checksum in before.items()) or set(there) != set(before) | {"mine.txt"}:
+    fail(f"the move did not end well: {sorted(there)}")
+if (left != before) if os.environ.get("NC_COPY") else left:
+    fail(f"the originals are wrong: {sorted(left)}")
+print("Went on after the kill: all", len(before), "files are there")
 if not shell(f"pidof {APP}", check=False).strip():
     fail("the app is not running any more")
 shell(f"am force-stop {APP}")

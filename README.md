@@ -48,9 +48,10 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - **Settings, renaming**: stop on taken names or add a number in one of several formats, continue numbering across batches, ask before renaming, and undo history length.
   - **Settings, order**: by name, modified, created or taken date, size or type. The order also decides the numbering.
   - **Settings, general**: reopen the last folder, keep rules between sessions, remember the window size, and keep the window on top.
-  - **Settings, advanced** (Windows, macOS and Linux, off until you switch them on)
-    - Copy or move the files to another folder under their new names. Nothing there is ever replaced, and moves can be undone.
-    - Change the modified date (date taken, date in the name, a fixed one, or a shift by hours), read-only, and on Windows the created date and the hidden attribute. Undo brings them back.
+  - **Settings, advanced** (off until you switch them on)
+    - Copy or move the files to another folder under their new names, on every platform. Nothing there is ever replaced, and moves can be undone.
+    - A transfer can be paused, and goes on where it stopped after a crash, a power cut or an unplugged drive. Every file is written under a temporary name, compared with its original byte by byte, and only then named; a moved original is deleted last. Within one drive the desktop and Android versions move files directly.
+    - On Windows, macOS and Linux: change the modified date (date taken, date in the name, a fixed one, or a shift by hours), read-only, and on Windows the created date and the hidden attribute. Undo brings them back.
 - **Scope Control**
   - Recursive **Subfolders** scanning with progress reporting and cancellation.
   - **Hidden** file toggle (off by default).
@@ -84,7 +85,7 @@ Details are read from JPEG, PNG, WebP, TIFF, GIF, HEIC and AVIF pictures, common
 ## Architecture
 
 - **`composeApp/src/commonMain`**: Shared UI, state controller, Simple/Advanced rule models, diff engine, conflict validator, two-phase rename executor, reader for photo, video and music details, and localization resources.
-- **`composeApp/src/desktopMain`**: `java.nio.file` filesystem operations, drag-and-drop window integration, native file/folder pickers, and the advanced features that copy, move and change files.
+- **`composeApp/src/desktopMain`**: `java.nio.file` filesystem operations, drag-and-drop window integration, native file/folder pickers, transfers to other folders, and changes of dates and attributes.
 - **`composeApp/src/androidMain` & `androidApp`**: Native Storage Access Framework (`DocumentsContract` / `ContentResolver`) with recursive tree traversal for API 30+, plus standard storage compatibility for API 24–29.
 - **`composeApp/src/wasmJsMain`**: Kotlin/Wasm browser build. Real folders are reached through the File System Access API (files only, since browsers cannot rename folders); a sandbox in memory holds the sample files.
 
@@ -138,7 +139,7 @@ Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android
 
 ## CI / Pages / Release
 
-- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`. On Windows, macOS and Linux it runs all tests, builds the installer, installs it and starts the program. On Android 8 and 15 emulators it opens a folder, renames its files and undoes that. It also makes the Kotlin/Wasm production build.
+- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`. On Windows, macOS and Linux it runs all tests, builds the installer, installs it and starts the program. On Android 8 and 15 emulators it opens a folder, renames its files and undoes that, then moves files to another folder, kills the app halfway and lets it go on. It also makes the Kotlin/Wasm production build.
 - **Web PWA** (`.github/workflows/pages.yml`): Automatically builds and deploys the offline-capable Kotlin/Wasm Progressive Web App to GitHub Pages on every push to `main`.
 - **Release** (`.github/workflows/release.yml`): A `v*` tag builds the Windows, macOS, Linux, Android and web files, starts the programs, and leaves a draft release with `SHA256SUMS.txt` to be published by hand. The tag must match `appVersion` in `gradle.properties`, and the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` secrets must be set. Started by hand from the Actions page, it does the same without making a release.
 

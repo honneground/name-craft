@@ -12,16 +12,16 @@ import kotlinx.serialization.json.Json
  */
 interface RenameJournal {
     /** Must be durable before any file is touched; throws when it cannot be written. */
-    fun begin(batch: UndoBatch)
-    fun attempt(entry: Int, toName: String)
-    fun moved(entry: Int, toName: String, ref: String)
-    fun notMoved(entry: Int)
+    suspend fun begin(batch: UndoBatch)
+    suspend fun attempt(entry: Int, toName: String)
+    suspend fun moved(entry: Int, toName: String, ref: String)
+    suspend fun notMoved(entry: Int)
 
     object None : RenameJournal {
-        override fun begin(batch: UndoBatch) = Unit
-        override fun attempt(entry: Int, toName: String) = Unit
-        override fun moved(entry: Int, toName: String, ref: String) = Unit
-        override fun notMoved(entry: Int) = Unit
+        override suspend fun begin(batch: UndoBatch) = Unit
+        override suspend fun attempt(entry: Int, toName: String) = Unit
+        override suspend fun moved(entry: Int, toName: String, ref: String) = Unit
+        override suspend fun notMoved(entry: Int) = Unit
     }
 }
 
@@ -40,17 +40,17 @@ private const val STATE_NOT_MOVED = "no"
 private val journalJson = Json { ignoreUnknownKeys = true }
 
 class LogRenameJournal(private val log: AppendLog) : RenameJournal {
-    override fun begin(batch: UndoBatch) = log.append(journalJson.encodeToString(batch))
+    override suspend fun begin(batch: UndoBatch) = log.append(journalJson.encodeToString(batch))
 
-    override fun attempt(entry: Int, toName: String) =
+    override suspend fun attempt(entry: Int, toName: String) =
         write(JournalStep(entry, STATE_ATTEMPT, to = toName))
 
-    override fun moved(entry: Int, toName: String, ref: String) =
+    override suspend fun moved(entry: Int, toName: String, ref: String) =
         write(JournalStep(entry, STATE_MOVED, to = toName, ref = ref))
 
-    override fun notMoved(entry: Int) = write(JournalStep(entry, STATE_NOT_MOVED))
+    override suspend fun notMoved(entry: Int) = write(JournalStep(entry, STATE_NOT_MOVED))
 
-    private fun write(step: JournalStep) {
+    private suspend fun write(step: JournalStep) {
         // Once files are moving, stopping because the log is unwritable (disk full) would do more
         // harm than finishing the batch without it.
         runCatching { log.append(journalJson.encodeToString(step)) }
@@ -85,12 +85,9 @@ object JournalRecovery {
         unresolved?.let { step ->
             val entry = current[step.entry]
             if (!ops.exists(entry.newRef)) {
-                val ref = ops.resolveChildRef(entry.movedTo ?: entry.parentRef, step.to)
+                val ref = ops.resolveChildRef(entry.parentRef, step.to)
                 if (ref != null && ops.exists(ref)) {
                     current[step.entry] = entry.copy(newRef = ref, newName = step.to)
-                } else if (entry.movedTo != null && ops.exists(entry.oldRef)) {
-                    // It was on its way back.
-                    current[step.entry] = entry.copy(newRef = entry.oldRef, newName = entry.oldName)
                 }
             }
         }

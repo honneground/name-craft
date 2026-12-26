@@ -103,7 +103,8 @@ private external fun jsRename(dir: JsAny, from: String, to: String): Promise<JsA
 
 /**
  * Folders on the device, reached through the File System Access API. The browser hands out handles
- * instead of paths, so refs are made up here: `folder:1/Trips/IMG_1.jpg`. They end with the page.
+ * instead of paths, so refs are made up here: `folder:mb2k1/Trips/IMG_1.jpg`. They end with the page,
+ * except for an unfinished transfer, whose folders [WebTransfers] keeps.
  */
 internal class LocalFolders : RenameOperations {
     private val folders = HashMap<String, JsAny>()
@@ -113,13 +114,39 @@ internal class LocalFolders : RenameOperations {
 
     fun owns(ref: String) = ref.startsWith(PREFIX)
 
-    suspend fun pick(includeSubfolders: Boolean, onProgress: (Int) -> Unit): PickedSource? {
+    /** The ref and the name of a folder the user picks. */
+    suspend fun open(): Pair<String, String>? {
         val handle = jsPickFolder().await<JsAny?>() ?: return null
-        val rootRef = "$PREFIX${++opened}"
+        // Not to be mistaken for a folder of an earlier visit.
+        val rootRef = "$PREFIX${currentTimeMillis().toString(36)}-${++opened}"
         folders[rootRef] = handle
+        return rootRef to jsName(handle)
+    }
+
+    fun remember(ref: String, handle: JsAny) {
+        folders[ref] = handle
+    }
+
+    fun nameOf(handle: JsAny) = jsName(handle)
+
+    /** Also finds subfolders that were not listed; null for a folder that is not open or gone. */
+    suspend fun at(ref: String): JsAny? {
+        folders[ref]?.let { return it }
+        if ('/' !in ref) return null
+        val parent = at(ref.substringBeforeLast('/')) ?: return null
+        return try {
+            jsSubfolder(parent, ref.substringAfterLast('/')).await<JsAny>().also { folders[ref] = it }
+        } catch (_: Throwable) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
+
+    suspend fun pick(includeSubfolders: Boolean, onProgress: (Int) -> Unit): PickedSource? {
+        val (rootRef, name) = open() ?: return null
         return PickedSource(
             rootRef = rootRef,
-            label = jsName(handle),
+            label = name,
             items = scan(rootRef, includeSubfolders, onProgress),
             note = "The files on your device are renamed. Undo works until you close this page.",
             canRenameFolders = false,

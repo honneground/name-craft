@@ -32,9 +32,9 @@ class RenameSafetyTest {
 
     private class MemoryLog : AppendLog {
         val lines = mutableListOf<String>()
-        override fun append(line: String) { lines += line }
-        override fun close() = Unit
-        override fun discard() = lines.clear()
+        override suspend fun append(line: String, durable: Boolean) { lines += line }
+        override suspend fun close() = Unit
+        override suspend fun discard() = lines.clear()
     }
 
     /** Dies at the [killAt]-th rename, either just before or just after it reaches the disk. */
@@ -247,6 +247,8 @@ class RenameSafetyTest {
         assertNull(storage.readLeftoverLog("j"), "a running batch must not look interrupted")
         log.close()
         assertEquals(listOf("line 1"), storage.readLeftoverLog("j"))
+        assertNotNull(storage.openLog("j", keep = true)).apply { append("line 2", durable = true) }.close()
+        assertEquals(listOf("line 1", "", "line 2"), storage.readLeftoverLog("j"))
         storage.deleteLeftoverLog("j")
         assertNull(storage.readLeftoverLog("j"))
     }

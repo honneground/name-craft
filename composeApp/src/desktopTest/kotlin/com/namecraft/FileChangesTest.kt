@@ -1,7 +1,10 @@
 package com.namecraft
 
-import com.namecraft.engine.FileChangeOperations
-import com.namecraft.engine.JournalRecovery
+import com.namecraft.engine.TransferJob
+import com.namecraft.engine.TransferJournal
+import com.namecraft.engine.TransferOperations
+import com.namecraft.engine.TransferState
+import com.namecraft.engine.TransferStep
 import com.namecraft.model.Destination
 import com.namecraft.model.FileChanges
 import com.namecraft.model.FileState
@@ -14,10 +17,12 @@ import com.namecraft.platform.PlatformFileSystem
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -51,7 +57,7 @@ class FileChangesTest {
 
     /** Picks [out] without asking. */
     private inner class Disk : PlatformFileSystem by DesktopFileSystem() {
-        override val fileChanges = object : FileChangeOperations by DesktopFileSystem().fileChanges {
+        override val transfers = object : TransferOperations by DesktopFileSystem().transfers {
             override suspend fun pickDestination() = Destination(out.path, "out", namesIn(out.path)!!)
         }
     }
@@ -120,40 +126,107 @@ class FileChangesTest {
         assertEquals(july, File(files, "sub/b.txt").lastModified())
     }
 
+    /** As if [out] were on another, slow drive. */
+    private inner class SlowDisk : PlatformFileSystem by DesktopFileSystem() {
+        override val transfers = object : TransferOperations by DesktopFileSystem().transfers {
+            override suspend fun pickDestination() = Destination(out.path, "out", namesIn(out.path)!!)
+            override suspend fun moveDirectly(itemRef: String, itemFolderRef: String, folderRef: String, newName: String): String? {
+                delay(20)
+                return null
+            }
+        }
+    }
+
+    private fun slowController() = NameCraftController(scope, SlowDisk(), DesktopStorage(File(root, "config"))).apply {
+        updateSettings { it.copy(allowTransfer = true) }
+    }
+
+    private suspend fun pausedMove(): NameCraftController {
+        create(*Array(20) { "f$it.txt" })
+        val c = slowController()
+        c.open()
+        c.updateSimpleConfig { it.copy(prefix = "n_") }
+        c.setTransferMode(TransferMode.MOVE)
+        c.settled { it.activeTransfer != null && it.summary.changedCount == 20 }
+        c.executeRename()
+        withTimeout(10_000) { c.state.first { it.executionDone >= 5 } }
+        c.pauseTransfer()
+        val paused = c.settled { it.unfinished != null }
+        assertTrue(paused.unfinished!!.done in 5..19)
+        assertFalse(paused.canExecute || paused.rulesApplied)
+        assertEquals(20, files.list()!!.size + out.list()!!.count { it.startsWith("n_") })
+        return c
+    }
+
+    @Test
+    fun aPausedMoveGoesOnAfterARestart() = runBlocking {
+        pausedMove()
+        val c = slowController()
+        val found = withTimeout(5_000) { c.state.first { it.unfinished != null } }
+        assertEquals(20, found.unfinished!!.total)
+        // Nothing else may come in between.
+        c.undoLastBatch()
+        assertFalse(c.state.value.isExecuting)
+        c.continueTransfer()
+        withTimeout(10_000) { c.state.first { it.undoStack.isNotEmpty() && !it.isExecuting } }
+        assertEquals(null, c.state.value.unfinished)
+        assertEquals(20, out.list()!!.count { it.startsWith("n_") })
+        assertEquals(0, files.list()!!.size)
+        assertFalse(File(root, "config/transfer_journal.log").exists())
+        c.undoLastBatch()
+        withTimeout(10_000) { c.state.first { it.undoStack.isEmpty() && !it.isExecuting } }
+        assertEquals(20, files.list()!!.size)
+        assertEquals(0, out.list()!!.size)
+    }
+
+    @Test
+    fun aPausedMoveCanGoOnOrEndHere() = runBlocking {
+        val c = pausedMove()
+        c.stopTransfer()
+        val stopped = c.settled { it.unfinished == null && it.undoStack.size == 1 }
+        val done = stopped.undoStack.single().mappings.size
+        assertEquals(done to 20 - done, out.list()!!.size to files.list()!!.size)
+        c.undoLastBatch()
+        c.settled { it.undoStack.isEmpty() }
+        assertEquals(20, files.list()!!.size)
+    }
+
+    @Test
+    fun aTransferWhoseHistoryWasNotStoredIsNotOfferedAgain() = runBlocking {
+        create("a.txt")
+        val c = controller()
+        c.open()
+        c.setTransferMode(TransferMode.MOVE)
+        c.settled { it.summary.changedCount == 1 && it.activeTransfer != null }
+        val job = TransferJob.of(c.state.value.previewItems, Destination(out.path, "out"), false, null, "files", "t9", 1L)
+        File(files, "a.txt").renameTo(File(out, "a.txt"))
+        val storage = DesktopStorage(File(root, "config"))
+        val log = storage.openLog("transfer_journal")!!
+        TransferJournal(log).begin(job)
+        TransferJournal(log).mark(TransferStep(0, TransferState.DONE, File(out, "a.txt").path))
+        log.close()
+        val next = controller()
+        val state = withTimeout(5_000) { next.state.first { it.undoStack.isNotEmpty() } }
+        assertEquals(null, state.unfinished)
+        next.undoLastBatch()
+        withTimeout(5_000) { next.state.first { it.undoStack.isEmpty() && !it.isExecuting } }
+        assertTrue(File(files, "a.txt").exists())
+    }
+
     @Test
     fun nothingIsReplacedInTheOtherFolder() = runBlocking {
         create("a.txt")
         File(out, "a.txt").writeText("mine")
-        val ops = DesktopFileSystem().fileChanges
-        for (result in listOf(ops.copy(File(files, "a.txt").path, out.path, "a.txt"), ops.move(File(files, "a.txt").path, out.path, "a.txt"))) {
-            assertEquals("'a.txt' already exists", result.exceptionOrNull()?.message)
-        }
-        assertTrue(ops.copy(File(files, "a.txt").path, out.path, "../b.txt").isFailure)
+        val ops = DesktopFileSystem().transfers
+        val a = File(files, "a.txt").path
+        val taken = assertFailsWith<IOException> { ops.moveDirectly(a, files.path, out.path, "a.txt") }
+        assertEquals("'a.txt' already exists", taken.message)
+        assertFailsWith<IOException> { ops.publish(a, out.path, "a.txt") }
+        assertFailsWith<IOException> { ops.moveDirectly(a, files.path, out.path, "../b.txt") }
+        assertFailsWith<IOException> { ops.createPart(out.path, "a.txt") }
         assertEquals("mine", File(out, "a.txt").readText())
         assertEquals("a.txt", File(files, "a.txt").readText())
         assertEquals(listOf("a.txt"), out.list()!!.toList())
-    }
-
-    /** Linux keeps `/dev/shm` in memory, which makes it another drive. */
-    @Test
-    fun movesToAnotherDriveKeepContentsAndDate() = runBlocking {
-        val memory = File("/dev/shm")
-        if (!memory.canWrite() || Files.getFileStore(memory.toPath()) == Files.getFileStore(files.toPath())) return@runBlocking
-        val far = Files.createTempDirectory(memory.toPath(), "namecraft-").toFile()
-        try {
-            create("a.txt")
-            val ops = DesktopFileSystem().fileChanges
-            val there = ops.move(File(files, "a.txt").path, far.path, "b.txt").getOrThrow()
-            assertEquals("a.txt" to july, File(there).readText() to File(there).lastModified())
-            assertFalse(File(files, "a.txt").exists())
-            assertEquals(listOf("b.txt"), far.list()!!.toList())
-            create("a.txt")
-            assertTrue(ops.move(there, files.path, "a.txt").isFailure)
-            assertTrue(File(there).exists())
-            println("Moved between two drives")
-        } finally {
-            far.deleteRecursively()
-        }
     }
 
     @Test
@@ -191,21 +264,6 @@ class FileChangesTest {
         assertFalse(off.canExecute)
         assertEquals(null, off.activeTransfer)
     }
-
-    @Test
-    fun aKilledMoveIsFoundInTheOtherFolder() = runBlocking {
-        create("a.txt", "b.txt")
-        fun mapping(name: String) = """{"oldRef":"${path(files, name)}","newRef":"${path(files, name)}","oldName":"$name","newName":"$name","parentRef":"${path(root, "files")}","depth":0,"isDirectory":false,"movedTo":"${path(root, "out")}"}"""
-        File(files, "a.txt").renameTo(File(out, "z.txt"))
-        val lines = listOf(
-            """{"id":"undo_1","timestampMillis":1,"rootLabel":"files","mappings":[${mapping("a.txt")},${mapping("b.txt")}]}""",
-            """{"entry":0,"state":"try","to":"z.txt"}""",
-        )
-        val batch = JournalRecovery.recover(lines, DesktopFileSystem().renameOperations)!!
-        assertEquals(File(out, "z.txt").path, batch.mappings.single().newRef)
-    }
-
-    private fun path(folder: File, name: String) = File(folder, name).path.replace("\\", "\\\\")
 
     @Test
     fun theOrderByHandDecidesTheNumbersAndSurvivesTheRename() = runBlocking {
