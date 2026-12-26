@@ -160,12 +160,12 @@ data class NameCraftUiState(
     val activeTarget: RenameTarget
         get() = if (canRenameFolders && activeTransfer == null) target else RenameTarget.FILES_ONLY
 
-    /** Where the items go, when they do. */
+    /** Where the items go, when they do. Rests after a batch, like the rules. */
     val activeTransfer: Destination?
-        get() = transfer.destination?.takeIf { settings.allowTransfer && transfer.mode != TransferMode.NONE }
+        get() = transfer.destination?.takeIf { settings.allowTransfer && !rulesApplied && transfer.mode != TransferMode.NONE }
 
     val activeFileChanges: FileChanges
-        get() = if (settings.allowFileChanges) fileChanges else FileChanges()
+        get() = if (settings.allowFileChanges && !rulesApplied) fileChanges else FileChanges()
 
     val activeRules: List<RenameRule>
         get() = when (editorMode) {
@@ -1170,8 +1170,8 @@ class NameCraftController(
                     copySuffix = snap.settings.copySuffix.takeIf { snap.settings.takenNames == TakenNamePolicy.ADD_NUMBER },
                     excluded = snap.excluded,
                     manualNames = snap.manualNames,
-                    destination = snap.activeTransfer.takeIf { !snap.rulesApplied },
-                    changes = if (snap.rulesApplied) FileChanges() else snap.activeFileChanges,
+                    destination = snap.activeTransfer,
+                    changes = snap.activeFileChanges,
                     checkCancelled = { ensureActive() },
                 )
             }

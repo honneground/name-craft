@@ -83,6 +83,15 @@ class FileChangesTest {
         assertEquals("sub/b.txt", File(out, "new_b.txt").readText())
         assertEquals(july, File(out, "new_a.txt").lastModified())
         assertTrue(done.undoStack.isEmpty())
+        // A name typed now is a plain rename, as the preview says, and not another copy.
+        c.setManualName(File(files, "a.txt").path, "typed.txt")
+        assertEquals(1, c.settled { it.manualNames.isNotEmpty() }.summary.changedCount)
+        c.executeRename()
+        c.settled { it.undoStack.size == 1 }
+        assertTrue(File(files, "typed.txt").exists() && !File(files, "a.txt").exists())
+        assertEquals(2, out.list()!!.size)
+        c.undoLastBatch()
+        c.settled { it.undoStack.isEmpty() }
         // Again: the names are taken now.
         c.reapplyRules()
         assertEquals(2, c.settled { !it.rulesApplied }.summary.blockingCount)
