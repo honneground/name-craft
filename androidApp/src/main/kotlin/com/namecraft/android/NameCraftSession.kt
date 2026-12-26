@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import com.namecraft.platform.AndroidFileSystemBridge
 import com.namecraft.platform.AndroidPlatformContext
 import com.namecraft.platform.AndroidStorage
+import com.namecraft.platform.AndroidUpdateInstaller
 import com.namecraft.state.NameCraftController
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -46,7 +47,8 @@ class NameCraftSession private constructor(private val app: Context) {
 
     init {
         AndroidPlatformContext.init(app)
-        controller = NameCraftController(scope, fileSystem, AndroidStorage(app))
+        val source = AndroidUpdateInstaller.source(app)
+        controller = NameCraftController(scope, fileSystem, AndroidStorage(app), source, AndroidUpdateInstaller(app, source))
         scope.launch {
             controller.state.map { it.isExecuting }.distinctUntilChanged().drop(1).collect { isExecuting ->
                 if (isExecuting) onWorkStarted() else if (!mustGoOn) unwatch()
@@ -64,6 +66,7 @@ class NameCraftSession private constructor(private val app: Context) {
     fun onShown() {
         isVisible = true
         isOutOfTime = false
+        controller.updates.onReturn()
         scope.launch {
             // Only a visible app may always start the service, so this also makes up for earlier refusals.
             if (controller.continueInterrupted()) startService()

@@ -138,6 +138,19 @@ class UpdatesTest {
     }
 
     @Test
+    fun theListOfFilesAnswersWhenGitHubCountsTooMuch() = runBlocking {
+        val c = UpdateChecker(scope, DesktopStorage(root), "0.1.2", isWeb = false) {
+            if (it == Updates.LATEST_RELEASE) HttpReply(403, "") else HttpReply(200, "${"0".repeat(64)}  NameCraft-0.2.0-android.apk\n")
+        }
+        c.check()
+        val found = assertIs<UpdateStatus.Available>(c.result().status)
+        assertEquals("0.2.0" to "${Updates.RELEASES_PAGE}/tag/v0.2.0", found.version to found.url)
+        assertEquals(UpdateStatus.UpToDate, Updates.readSums("0.2.0", 200, "x  NameCraft-0.2.0-web.zip"))
+        assertIs<UpdateStatus.Failed>(Updates.readSums("0.2.0", 200, "nothing"))
+        Unit
+    }
+
+    @Test
     fun theBrowserVersionAsksItsOwnSite() = runBlocking {
         val c = checker(isWeb = true) { HttpReply(200, "{\"version\":\"0.1.3\"}\n") }
         c.check()

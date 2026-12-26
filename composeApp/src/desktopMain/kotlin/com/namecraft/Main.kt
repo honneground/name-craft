@@ -26,8 +26,12 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
+import com.namecraft.engine.UpdateSource
 import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
+import com.namecraft.platform.DesktopUpdateInstaller
+import com.namecraft.platform.InstallStep
+import com.namecraft.platform.UpdateDownload
 import com.namecraft.platform.WindowsTitleBar
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.SidePanel
@@ -50,13 +54,19 @@ fun main() = application {
     val desktopFs = remember { DesktopFileSystem() }
     val storage = remember { DesktopStorage() }
     val controller = remember {
+        // A test of the packaged program brings its own releases.
+        val source = System.getProperty("namecraft.updateSource")?.let { UpdateSource.read(File(it).readText()) } ?: UpdateSource()
+        val directory = File(storage.directory, "updates")
         NameCraftController(
             scope = scope,
             fileSystem = desktopFs,
             storage = storage,
+            updateSource = source,
+            updateInstaller = DesktopUpdateInstaller(directory, UpdateDownload(directory, source)),
         )
     }
     val uiState by controller.state.collectAsState()
+    val updates by controller.updates.state.collectAsState()
     val windowState = remember {
         val saved = controller.state.value.settings
         val size = if (saved.rememberWindow) DpSize(saved.windowWidth.dp, saved.windowHeight.dp) else DpSize(1180.dp, 780.dp)
@@ -90,6 +100,8 @@ fun main() = application {
     // Closing ends the process, so let a running batch finish first. A transfer can take hours; it
     // is interrupted and goes on at the next start.
     var closeRequested by remember { mutableStateOf(false) }
+    // The new version waits for this one to close.
+    LaunchedEffect(updates.install) { if (updates.install == InstallStep.Restarting) closeRequested = true }
     LaunchedEffect(closeRequested, uiState.isExecuting) {
         if (closeRequested) controller.interruptTransfer()
         if (closeRequested && !uiState.isExecuting) {
@@ -153,8 +165,8 @@ fun main() = application {
         },
     ) {
         val dark = isDarkTheme(uiState.settings)
-        val background = remember(uiState.settings, dark) {
-            Color(colorSchemeFor(uiState.settings, dark).surface.toArgb())
+        val (background, text) = remember(uiState.settings, dark) {
+            colorSchemeFor(uiState.settings, dark).run { Color(surfaceContainer.toArgb()) to Color(onSurface.toArgb()) }
         }
 
         DisposableEffect(window) {
@@ -202,11 +214,11 @@ fun main() = application {
             }
         }
 
-        DisposableEffect(background, dark) {
+        DisposableEffect(background, text, dark) {
             // Shows while the window is being resized and before the first frame.
             window.background = background
             window.contentPane?.background = background
-            WindowsTitleBar.setDark(window.windowHandle, dark)
+            WindowsTitleBar.setColors(window.windowHandle, dark, background, text)
             onDispose {}
         }
 

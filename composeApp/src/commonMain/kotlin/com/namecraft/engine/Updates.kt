@@ -13,7 +13,7 @@ sealed interface UpdateStatus {
     data object NothingPublished : UpdateStatus
 
     /** [url] is the page to download from; null where loading the app again is all it takes. */
-    data class Available(val version: String, val notes: String, val url: String?) : UpdateStatus
+    data class Available(val version: String, val notes: String, val url: String?, val date: String? = null) : UpdateStatus
     data class Failed(val reason: UpdateFailure) : UpdateStatus
 }
 
@@ -28,6 +28,11 @@ object Updates {
     /** Leaves out drafts and pre-releases. */
     const val LATEST_RELEASE = "https://api.github.com/repos/$REPOSITORY/releases/latest"
 
+    const val DOWNLOADS = "$RELEASES_PAGE/download"
+
+    /** Names the files of the latest release, and with them its version. */
+    const val LATEST_SUMS = "$RELEASES_PAGE/latest/download/SHA256SUMS.txt"
+
     /** Written by the build, next to the browser version. */
     const val WEB_VERSION = "./version.json"
 
@@ -38,6 +43,7 @@ object Updates {
         @SerialName("tag_name") val tag: String = "",
         @SerialName("html_url") val url: String? = null,
         val body: String? = null,
+        @SerialName("published_at") val published: String? = null,
     )
 
     @Serializable
@@ -47,7 +53,14 @@ object Updates {
         val release = json.decodeFromString<Release>(body)
         // The address is opened in the browser, so it has to be a page of this project.
         val page = release.url?.takeIf { it.startsWith("$PAGE/") } ?: RELEASES_PAGE
-        UpdateStatus.Available(release.tag.trim().removePrefix("v"), plainNotes(release.body ?: ""), page)
+        val date = release.published?.take(10)?.takeIf { Regex("""\d{4}-\d\d-\d\d""").matches(it) }
+        UpdateStatus.Available(release.tag.trim().removePrefix("v"), plainNotes(release.body ?: ""), page, date)
+    }
+
+    /** Takes the version from the list of checksums, which GitHub hands out without counting. */
+    fun readSums(current: String, status: Int, body: String): UpdateStatus = read(current, status) {
+        val version = Regex("""\bNameCraft-(\d+(\.\d+)+)-""").find(body)?.groupValues?.get(1) ?: ""
+        UpdateStatus.Available(version, "", "$PAGE/releases/tag/v$version")
     }
 
     fun readWebVersion(current: String, status: Int, body: String): UpdateStatus = read(current, status) {

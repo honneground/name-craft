@@ -20,6 +20,7 @@ import com.namecraft.engine.TransferRecord
 import com.namecraft.engine.TransferRun
 import com.namecraft.engine.TransferRunner
 import com.namecraft.engine.TwoPhaseRenameExecutor
+import com.namecraft.engine.UpdateSource
 import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.EnglishStrings
 import com.namecraft.model.ActivityLogEntry
@@ -68,6 +69,7 @@ import com.namecraft.platform.PlatformInfo
 import com.namecraft.platform.PlatformKind
 import com.namecraft.platform.PlatformStorage
 import com.namecraft.platform.SAMPLE_ROOT
+import com.namecraft.platform.UpdateInstaller
 import com.namecraft.platform.currentTimeMillis
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
@@ -255,9 +257,13 @@ class NameCraftController(
     private val scope: CoroutineScope,
     val fileSystem: PlatformFileSystem,
     private val storage: PlatformStorage,
+    updateSource: UpdateSource = UpdateSource(),
+    updateInstaller: UpdateInstaller? = null,
     httpGet: suspend (url: String) -> HttpReply = { com.namecraft.platform.httpGet(it) },
 ) {
-    val updates = UpdateChecker(scope, storage, APP_VERSION, isWeb = fileSystem.info.kind == PlatformKind.WEB, httpGet)
+    val updates = UpdateChecker(
+        scope, storage, APP_VERSION, isWeb = fileSystem.info.kind == PlatformKind.WEB, updateSource, updateInstaller, httpGet,
+    )
 
     private val json = Json {
         prettyPrint = true

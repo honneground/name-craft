@@ -15,6 +15,9 @@ import com.namecraft.model.TimeSource
 import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
 import com.namecraft.platform.HttpReply
+import com.namecraft.platform.InstallFailure
+import com.namecraft.platform.InstallStep
+import com.namecraft.platform.UpdateInstaller
 import com.namecraft.state.RuleKind
 import com.namecraft.state.SidePanel
 import com.namecraft.ui.components.SettingsTab
@@ -23,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -45,7 +49,7 @@ class UiFeaturesTest : UiRenderTest() {
         c.setManualOrder(true)
         c.settle()
         render("list-by-hand-light", c)
-        render("list-by-hand-narrow", c, 420, 820, clicks = listOf(Offset(315f, 780f)))
+        render("list-by-hand-narrow", c, 420, 820)
         c.setThemeMode(ThemeMode.DARK)
         render("list-by-hand-dark", c)
         render("list-menu", c, clicks = listOf(Offset(1150f, 70f)))
@@ -173,7 +177,7 @@ class UiFeaturesTest : UiRenderTest() {
     @Test
     fun aNewVersionIsShown() = runBlocking {
         val notes = File("../RELEASE_NOTES.md").readText()
-        val body = JsonObject(mapOf("tag_name" to JsonPrimitive("v99.0.0"), "body" to JsonPrimitive(notes))).toString()
+        val body = JsonObject(mapOf("tag_name" to JsonPrimitive("v99.0.0"), "published_at" to JsonPrimitive("2026-12-27T08:00:00Z"), "body" to JsonPrimitive(notes))).toString()
         val c = controller("update", HttpReply(200, body))
         c.setThemeMode(ThemeMode.LIGHT)
         c.updateSettings { it.copy(checkForUpdates = true) }
@@ -191,6 +195,26 @@ class UiFeaturesTest : UiRenderTest() {
         c.setThemeMode(ThemeMode.DARK)
         render("update-dialog-dark", c)
 
+        for ((name, step) in listOf(
+            "downloading" to InstallStep.Downloading(31_457_280, 78_643_200),
+            "permission" to InstallStep.NeedsPermission,
+            "by-hand" to InstallStep.ByHand("sudo apt install \"/home/anna/Downloads/NameCraft-99.0.0-linux-x64.deb\""),
+            "failed" to InstallStep.Failed(InstallFailure.UNTRUSTED),
+        )) {
+            val other = controller("update-$name", HttpReply(200, body), Installer(step))
+            other.setThemeMode(ThemeMode.LIGHT)
+            other.updates.check()
+            withTimeout(5_000) { other.updates.state.first { it.status is UpdateStatus.Available } }
+            if (name == "downloading") {
+                render("update-offer", other)
+                render("update-offer-narrow", other, 400, 780)
+            }
+            other.updates.install()
+            withTimeout(5_000) { other.updates.state.first { it.install == step } }
+            render("update-$name", other)
+            render("update-$name-narrow", other, 400, 780)
+        }
+
         val none = controller("no-update")
         none.setThemeMode(ThemeMode.LIGHT)
         none.openPanel(SidePanel.SETTINGS)
@@ -198,5 +222,16 @@ class UiFeaturesTest : UiRenderTest() {
         none.updates.check()
         withTimeout(5_000) { none.updates.state.first { it.status == UpdateStatus.NothingPublished } }
         render("update-unpublished", none, 400, 1000, settingsTab = SettingsTab.GENERAL)
+    }
+
+    private class Installer(private val step: InstallStep) : UpdateInstaller {
+        override val canInstall = true
+        override fun hasDownload(version: String) = false
+        override fun cleanUp() = Unit
+        override suspend fun install(version: String) = step
+        override suspend fun download(version: String, onStep: (InstallStep) -> Unit) {
+            onStep(step)
+            if (step is InstallStep.Downloading) awaitCancellation()
+        }
     }
 }

@@ -46,6 +46,23 @@ jobs:
           name: installer-${{ matrix.name }}
           path: composeApp/build/compose/binaries/main/${{ matrix.format }}/*
           retention-days: 14
+      # The installed program gets a newer one from a server on this machine and has to replace itself.
+      - name: Let the program update itself
+        run: |
+          binaries=composeApp/build/compose/binaries/main
+          if [ "$RUNNER_OS" = Linux ]; then
+            ./gradlew :composeApp:createDistributable --no-daemon
+            .github/scripts/appimage.sh "$RUNNER_TEMP/Name Craft.AppImage"
+            ./gradlew :composeApp:createDistributable -PappVersion=0.99.0 --no-daemon
+            .github/scripts/appimage.sh "$RUNNER_TEMP/new-linux-x64.AppImage"
+            export APPIMAGE_EXTRACT_AND_RUN=1
+            xvfb-run -a python3 .github/scripts/desktop_update.py "$RUNNER_TEMP/Name Craft.AppImage" "$RUNNER_TEMP/new-linux-x64.AppImage" 0.99.0
+            exit
+          fi
+          rm -r $binaries/${{ matrix.format }}
+          ./gradlew :composeApp:${{ matrix.package }} -PappVersion=0.99.0 --no-daemon
+          if [ "$RUNNER_OS" = Windows ]; then program="/c/Program Files/Name Craft/Name Craft.exe"; else program="/tmp/Name Craft.app/Contents/MacOS/Name Craft"; fi
+          python .github/scripts/desktop_update.py "$program" $binaries/${{ matrix.format }}/*.${{ matrix.format }} 0.99.0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -86,11 +103,18 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-37.1" "build-tools;36.0.0" || "$SDKMANAGER" --list
       - uses: gradle/actions/setup-gradle@v4
       - name: Build Android debug APK
-        run: ./gradlew :androidApp:assembleDebug -PenableAndroid=true --no-daemon
+        run: |
+          ./gradlew :androidApp:assembleDebug -PenableAndroid=true --no-daemon
+          mkdir apks
+          cp androidApp/build/outputs/apk/debug/androidApp-debug.apk apks/
+      - name: Build a newer one to update to
+        run: |
+          ./gradlew :androidApp:assembleDebug -PenableAndroid=true -PappVersion=0.99.0 --no-daemon
+          cp androidApp/build/outputs/apk/debug/androidApp-debug.apk apks/newer.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-debug
-          path: androidApp/build/outputs/apk/debug/*.apk
+          path: apks/*.apk
           retention-days: 14
 
   android-emulator:
@@ -126,7 +150,7 @@ jobs:
           disable-animations: true
           # Some runners send api.github.com to an address only they can use, so ask a public name server.
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
-          script: python3 .github/scripts/android_flow.py apk/androidApp-debug.apk android-check
+          script: python3 .github/scripts/android_flow.py apk/androidApp-debug.apk android-check apk/newer.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -65,7 +65,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - Real-time **Filter** supporting keywords, wildcards (`IMG_*.jpg`), comma-separated extensions (`.jpg, .png`), and exclusions (`!draft`).
 - **Offline & Private by Design**
   - No telemetry, and files never leave the device.
-  - The only connection the installed versions make is the **check for updates** under *Settings > General*. It runs when you press the button, or once a day at startup if you switch that on. It asks GitHub for the latest published release (the web version asks its own site), shows what is new and opens the download page. Nothing is downloaded or installed by itself. Android needs its network permission for this alone.
+  - The only connection the installed versions make is for **updates**, under *Settings > General*. The check runs when you press the button, or once a day at startup if you switch that on, and asks GitHub for the latest published release (the web version asks its own site). Only when you choose *Download and install* does the app fetch the new version. It checks the signature of the project and the checksum before anything is installed. Android needs its network and install permissions for this alone.
   - The web version loads fallback fonts from the web when names use scripts the bundled font lacks, such as Chinese or Cyrillic.
   - Android 11+ (API 30+) uses **Storage Access Framework** (`ACTION_OPEN_DOCUMENT_TREE`) without requesting `MANAGE_EXTERNAL_STORAGE`.
 - **Theming & i18n-Ready Architecture**
@@ -146,9 +146,9 @@ Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android
 
 ## CI / Pages / Release
 
-- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`. On Windows, macOS and Linux it runs all tests, builds the installer, installs it and starts the program. On Android 8 and 15 emulators it opens a folder, renames its files and undoes that, then copies and moves files to another folder while the app is stopped, swiped away or killed and the device is restarted. It also makes the Kotlin/Wasm production build.
+- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`. On Windows, macOS and Linux it runs all tests, builds the installer, installs it and starts the program. On Android 8 and 15 emulators it opens a folder, renames its files and undoes that, then copies and moves files to another folder while the app is stopped, swiped away or killed and the device is restarted. Everywhere, the installed program also has to update itself to a newer one. It also makes the Kotlin/Wasm production build.
 - **Web PWA** (`.github/workflows/pages.yml`): Automatically builds and deploys the offline-capable Kotlin/Wasm Progressive Web App to GitHub Pages on every push to `main`.
-- **Release** (`.github/workflows/release.yml`): A `v*` tag builds the Windows, macOS, Linux, Android and web files, starts the programs, and leaves a draft release with `SHA256SUMS.txt` to be published by hand. The tag must match `appVersion` in `gradle.properties`, and the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` secrets must be set. Started by hand from the Actions page, it does the same without making a release.
+- **Release** (`.github/workflows/release.yml`): A `v*` tag builds the Windows, macOS, Linux, Android and web files, starts the programs, and leaves a draft release with `SHA256SUMS.txt` and its signature `SHA256SUMS.txt.sig` to be published by hand. The signature comes from the Android signing key, whose public half is in `UpdateSource.kt`. The app installs nothing without it. The tag must match `appVersion` in `gradle.properties`, and the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` secrets must be set. Started by hand from the Actions page, it does the same without making a release.
 
 ## License
 

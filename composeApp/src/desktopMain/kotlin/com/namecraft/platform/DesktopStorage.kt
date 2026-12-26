@@ -15,7 +15,7 @@ import java.nio.file.StandardOpenOption
 import java.util.TimeZone
 
 class DesktopStorage(configDirOverride: File? = null) : PlatformStorage {
-    private val configDir: File by lazy {
+    val directory: File by lazy {
         configDirOverride?.apply { mkdirs() } ?: defaultConfigDir()
     }
 
@@ -40,7 +40,7 @@ class DesktopStorage(configDirOverride: File? = null) : PlatformStorage {
 
     override fun readText(key: String): String? {
         return try {
-            val f = File(configDir, "$key.json")
+            val f = File(directory, "$key.json")
             if (f.isFile) f.readText(Charsets.UTF_8) else null
         } catch (_: Throwable) {
             null
@@ -50,9 +50,9 @@ class DesktopStorage(configDirOverride: File? = null) : PlatformStorage {
     @Synchronized
     override fun writeText(key: String, value: String): Boolean {
         return try {
-            configDir.mkdirs()
-            val target = File(configDir, "$key.json").toPath()
-            val tmp = File(configDir, "$key.json.tmp").toPath()
+            directory.mkdirs()
+            val target = File(directory, "$key.json").toPath()
+            val tmp = File(directory, "$key.json.tmp").toPath()
             Files.writeString(tmp, value)
             try {
                 Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE)
@@ -87,7 +87,7 @@ class DesktopStorage(configDirOverride: File? = null) : PlatformStorage {
         ifUnused(key) { it.delete() }
     }
 
-    private fun logFile(key: String) = File(configDir, "$key.log")
+    private fun logFile(key: String) = File(directory, "$key.log")
 
     private fun <T> ifUnused(key: String, block: (File) -> T): T? = try {
         lockLog(key)?.use { block(logFile(key)) }
@@ -98,7 +98,7 @@ class DesktopStorage(configDirOverride: File? = null) : PlatformStorage {
     /** The operating system drops this lock when the process dies, so it cannot get stuck. */
     private fun lockLog(key: String): Closeable? {
         val channel = FileChannel.open(
-            File(configDir, "$key.lock").toPath(),
+            File(directory, "$key.lock").toPath(),
             StandardOpenOption.CREATE,
             StandardOpenOption.WRITE,
         )

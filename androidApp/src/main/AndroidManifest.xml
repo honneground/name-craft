@@ -13,8 +13,9 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
-    <!-- Only for the check for updates, which runs when the user asks for it or has switched it on. -->
+    <!-- Only for updates: the check runs when the user asks for it or has switched it on, the rest only when asked. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Copying and moving goes on in the background, and after a restart of the device. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -50,6 +51,17 @@
             android:name=".TransferJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Lets the installer of Android read the downloaded update, and nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
     </application>
 
 </manifest>

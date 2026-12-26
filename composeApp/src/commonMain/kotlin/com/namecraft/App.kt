@@ -66,6 +66,7 @@ import com.namecraft.i18n.EnglishStrings
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.i18n.SettingsStrings
 import com.namecraft.model.EditorMode
+import com.namecraft.platform.PlatformKind
 import com.namecraft.platform.createPlatformFileSystem
 import com.namecraft.platform.createPlatformStorage
 import com.namecraft.state.BannerKind
@@ -126,7 +127,8 @@ fun App(
     val updates by controller.updates.state.collectAsState()
     val strings = EnglishStrings
     val snackbar = remember { SnackbarHostState() }
-    var compactTab by remember { mutableStateOf(0) }
+    // Everything begins with the files, so the page that asks for them comes first.
+    var compactTab by remember { mutableStateOf(1) }
     // A transfer may go on, or wait for an answer, right after the start. Both show in the preview.
     val hasTransfer = state.unfinished != null || (state.isExecuting && state.canPause)
     LaunchedEffect(hasTransfer) { if (hasTransfer) compactTab = 1 }
@@ -148,7 +150,10 @@ fun App(
     }
 
     // Here and not in the controller, which on Android also works without a window.
-    LaunchedEffect(Unit) { if (state.settings.checkForUpdates) controller.updates.checkAtStart() }
+    LaunchedEffect(Unit) {
+        controller.updates.resume()
+        if (state.settings.checkForUpdates) controller.updates.checkAtStart()
+    }
     LaunchedEffect(updates.isAnnounced) {
         val update = updates.status as? UpdateStatus.Available
         if (!updates.isAnnounced || update == null) return@LaunchedEffect
@@ -237,7 +242,7 @@ fun App(
             ) { DropOverlay() }
 
             (updates.status as? UpdateStatus.Available)?.takeIf { updates.isShown }?.let {
-                UpdateDialog(it, canReload = !state.isExecuting, onDismiss = controller.updates::dismiss)
+                UpdateDialog(it, updates.install, controller.updates, isIdle = !state.isExecuting, onCopy = controller::copyText)
             }
 
             if (state.isConfirmingRename) {
@@ -264,17 +269,21 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ui.gap),
     ) {
-        BrandMark(Modifier.size(28.dp))
-        if (isWide) Text(s.appName, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.titleMedium)
-        if (isWide && state.rootLabel != null) {
-            Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        // On a computer the window has the icon and the name of the app in its own title bar.
+        val hasTitleBar = state.platformInfo.kind == PlatformKind.DESKTOP
+        if (!hasTitleBar) {
+            BrandMark(Modifier.size(28.dp))
+            if (isWide) Text(s.appName, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.titleMedium)
+        }
+        if (hasTitleBar || (isWide && state.rootLabel != null)) {
+            Icon(Icons.Rounded.Folder, null, Modifier.size(if (hasTitleBar) 22.dp else 18.dp), tint = colors.onSurfaceVariant)
         }
         Text(
             // A phone has no room for the path, and the folder itself comes last in it.
-            text = state.rootLabel?.let { if (isWide) it else it.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\') } ?: if (isWide) s.noFolderSelected else s.appName,
+            text = state.rootLabel?.let { if (isWide) it else it.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\') } ?: if (isWide || hasTitleBar) s.noFolderSelected else s.appName,
             modifier = Modifier.weight(1f),
-            style = if (isWide) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
-            color = if (isWide) colors.onSurfaceVariant else colors.onSurface,
+            style = if (isWide && !hasTitleBar) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+            color = if (state.rootLabel == null || (isWide && !hasTitleBar)) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

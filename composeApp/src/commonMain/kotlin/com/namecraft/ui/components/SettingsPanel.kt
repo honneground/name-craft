@@ -27,8 +27,8 @@ import com.namecraft.ui.theme.LocalUi
 enum class SettingsTab(val title: String) {
     RENAMING(SettingsStrings.RENAMING),
     ORDER(SettingsStrings.ORDER),
-    GENERAL(SettingsStrings.GENERAL),
     ADVANCED(SettingsStrings.ADVANCED),
+    GENERAL(SettingsStrings.GENERAL),
 }
 
 /** What the app does. How it looks is up to the [AppearancePanel]. */

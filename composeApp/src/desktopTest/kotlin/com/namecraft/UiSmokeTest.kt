@@ -46,15 +46,15 @@ class UiSmokeTest : UiRenderTest() {
             render("wide-$tag-mode", c, clicks = listOf(Offset(290f, 70f)))
             assertTrue(c.state.value.editorMode == EditorMode.ADVANCED, "the mode button does nothing")
             c.setEditorMode(EditorMode.SIMPLE)
-            render("narrow-$tag-rules", c, 420, 820)
-            render("narrow-$tag-preview", c, 420, 820, clicks = listOf(Offset(315f, 780f)))
+            render("narrow-$tag-rules", c, 420, 820, clicks = listOf(Offset(105f, 780f)))
+            render("narrow-$tag-preview", c, 420, 820)
 
             c.updateSimpleConfig { it.copy(find = "IMG_10", replace = "notes", numberingEnabled = false) }
             c.updateSimpleConfig { it.copy(find = "IMG_1", replace = "IMG_2") }
             c.settle()
             c.setIssuesOnly(true)
             render("wide-$tag-issues", c)
-            render("narrow-$tag-issues", c, 380, 820, clicks = listOf(Offset(285f, 780f)))
+            render("narrow-$tag-issues", c, 380, 820)
 
             c.setEditorMode(EditorMode.ADVANCED)
             RuleKind.entries.forEach(c::addRule)

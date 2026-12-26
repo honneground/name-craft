@@ -110,6 +110,7 @@ kotlin {
         }
 
         getByName("desktopMain") {
+            kotlin.srcDir("src/jvmShared/kotlin")
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
@@ -125,6 +126,7 @@ kotlin {
 
         if (androidEnabled) {
             getByName("androidMain") {
+                kotlin.srcDir("src/jvmShared/kotlin")
                 dependencies {
                     implementation(libs.androidx.activity.compose)
                 }
