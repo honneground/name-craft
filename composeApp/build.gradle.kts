@@ -144,13 +144,13 @@ compose.desktop {
 if (appVersion.startsWith("0.") && System.getProperty("os.name").startsWith("Mac")) {
     tasks.withType<AbstractJPackageTask>().matching { it.name == "createDistributableImpl" }.configureEach {
         val version = appVersion
-        val app = destinationDir.map { it.dir("Name Craft.app").asFile }
+        val folder = destinationDir
         doLast {
             fun run(vararg command: String) {
                 val exit = ProcessBuilder(*command).inheritIO().start().waitFor()
                 check(exit == 0) { "${command.first()} failed with $exit" }
             }
-            val bundle = app.get()
+            val bundle = folder.get().asFile.resolve("Name Craft.app")
             for (key in listOf("CFBundleShortVersionString", "CFBundleVersion")) {
                 run("/usr/libexec/PlistBuddy", "-c", "Set :$key $version", "$bundle/Contents/Info.plist")
             }
