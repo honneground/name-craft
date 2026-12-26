@@ -20,10 +20,13 @@ class TransferJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         if (TransferService.isRunning) return false
         val session = NameCraftSession.of(this)
+        running++
         works[params.jobId] = scope.launch {
             val isRunning = session.controller.continueInterrupted()
             Log.i(NameCraftSession.TAG, "Job ${params.jobId}: " + if (isRunning) "going on" else "nothing to do")
             if (isRunning) session.controller.state.first { !it.isExecuting }
+            works.remove(params.jobId)
+            running--
             jobFinished(params, false)
             if (!session.mustGoOn) session.unwatch()
         }
@@ -31,7 +34,10 @@ class TransferJobService : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        works.remove(params.jobId)?.cancel()
+        works.remove(params.jobId)?.let {
+            it.cancel()
+            running--
+        }
         val session = NameCraftSession.of(this)
         // Otherwise it would be frozen in the middle of something, which is safe but untidy.
         if (!TransferService.isRunning && !session.isVisible) session.controller.interruptTransfer()
@@ -41,10 +47,17 @@ class TransferJobService : JobService() {
 
     override fun onDestroy() {
         scope.cancel()
+        running -= works.size
+        works.clear()
         super.onDestroy()
     }
 
     companion object {
+        private var running = 0
+
+        /** On the main thread only. */
+        val isRunning get() = running > 0
+
         const val WATCH = 1
         const val SOON = 2
     }

@@ -80,6 +80,7 @@ class TransferService : Service() {
     /** Android 15 and later: the hours for a day in the background are used up. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.i(NameCraftSession.TAG, "The time for the service is used up")
+        session.isOutOfTime = true
         session.controller.interruptTransfer()
         leave()
     }

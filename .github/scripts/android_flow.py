@@ -352,7 +352,7 @@ if "TransferService" not in service or "isForeground=true" not in service:
 if f"pkg={APP}" not in shell("dumpsys notification", check=False):
     fail("there is no notification")
 shell("input swipe 540 5 540 1500 300")
-time.sleep(1.5)
+time.sleep(4)
 snap("notification")
 shell("input keyevent KEYCODE_BACK")
 stacks = shell("am stack list", check=False)
@@ -386,7 +386,11 @@ if int(shell("getprop ro.build.version.sdk")) >= 35:
         else:
             app_log()
             fail(f"the log never said '{command}'")
-    print("Stopping the job:", shell(f"cmd jobscheduler timeout {APP} 2>&1", check=False).strip())
+    stopped = shell(f"cmd jobscheduler timeout {APP} 2>&1", check=False).strip()
+    print("Stopping the job:", stopped)
+    if "No matching" in stopped:
+        app_log()
+        fail("the job did not run on")
     check_middle()
     arrives("Out of time, continued by jobs", 150)
     shell("device_config delete activity_manager data_sync_fgs_timeout_duration")
@@ -410,8 +414,9 @@ if f"{APP}/com.namecraft.android.TransferJobService" not in shell("dumpsys jobsc
 print(shell(f"cmd jobscheduler run -f {APP} 1 2>&1", check=False).strip())
 arrives("Device restarted, continued by the job", 180)
 snap("restarted-done")
-if "TransferJobService" in shell(f"dumpsys jobscheduler {APP}", check=False).split("Past jobs")[0].split("Job history")[0]:
-    print("NOTE: a job is still listed:", [l.strip() for l in shell(f"dumpsys jobscheduler {APP}", check=False).splitlines() if "TransferJobService" in l][:6])
+listed = [l.strip() for l in shell("dumpsys jobscheduler", check=False).splitlines() if l.strip().startswith("JOB #") and APP in l]
+if listed:
+    fail(f"the system still has work for the app: {listed}")
 shell(START)
 time.sleep(4)
 if find(lambda t: t == "Continue", 4) is not None:

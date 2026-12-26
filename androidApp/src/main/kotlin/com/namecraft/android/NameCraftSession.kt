@@ -35,6 +35,9 @@ class NameCraftSession private constructor(private val app: Context) {
     var isVisible = false
         private set
 
+    /** The system has no more time for the service until the app is opened again. */
+    var isOutOfTime = false
+
     /** Asked at most once per start, and only when there is something to show. */
     var hasAskedForNotifications = false
 
@@ -60,6 +63,7 @@ class NameCraftSession private constructor(private val app: Context) {
 
     fun onShown() {
         isVisible = true
+        isOutOfTime = false
         scope.launch {
             // Only a visible app may always start the service, so this also makes up for earlier refusals.
             if (controller.continueInterrupted()) startService()
@@ -71,7 +75,7 @@ class NameCraftSession private constructor(private val app: Context) {
     }
 
     private fun startService() {
-        if (TransferService.isRunning) return
+        if (TransferService.isRunning || isOutOfTime) return
         try {
             ContextCompat.startForegroundService(app, Intent(app, TransferService::class.java))
         } catch (e: IllegalStateException) {
@@ -96,6 +100,8 @@ class NameCraftSession private constructor(private val app: Context) {
 
     /** For when the service had to end before the transfer did. */
     fun continueSoon() {
+        // Scheduling it again would end the one that is already at it.
+        if (TransferJobService.isRunning) return
         jobs.schedule(job(TransferJobService.SOON).setMinimumLatency(1_000).setBackoffCriteria(30_000, JobInfo.BACKOFF_POLICY_LINEAR).build())
     }
 
