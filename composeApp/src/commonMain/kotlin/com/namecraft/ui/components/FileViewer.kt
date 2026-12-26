@@ -1,5 +1,10 @@
 package com.namecraft.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -18,12 +24,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,7 +102,13 @@ internal fun FileViewer(
             contentAlignment = Alignment.Center,
         ) {
             // Each file starts at its own top.
-            key(item.id) { Contents(item, current?.contents) }
+            AnimatedContent(
+                targetState = item to current?.contents,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(110)) },
+                contentAlignment = Alignment.Center,
+                contentKey = { (of, contents) -> of.id to contents },
+            ) { (of, contents) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Contents(of, contents) } }
         }
         Details(item, newName, settings, current, onEdit)
     }
@@ -102,6 +117,7 @@ internal fun FileViewer(
 private fun FileItem.isSameFileAs(other: FileItem) =
     sizeBytes > 0 && sizeBytes == other.sizeBytes && lastModifiedMillis == other.lastModifiedMillis && parentRef == other.parentRef
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Contents(item: FileItem, contents: FileContents?) {
     when (contents) {
@@ -112,7 +128,7 @@ private fun Contents(item: FileItem, contents: FileContents?) {
                 delay(400)
                 isSlow = true
             }
-            if (isSlow) HintText(ViewerStrings.LOADING)
+            if (isSlow) LoadingIndicator(Modifier.size(64.dp).semantics { contentDescription = ViewerStrings.LOADING })
         }
         is FileContents.Image -> Image(
             bitmap = contents.picture.bitmap,

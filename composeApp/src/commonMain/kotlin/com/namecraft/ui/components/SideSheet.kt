@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.ui.theme.LocalUi
 
-private val SheetWidth = 420.dp
+internal val SheetWidth = 420.dp
 
 /**
  * Slides [content] in from the right over the page, for whatever [panel] is not null. The page

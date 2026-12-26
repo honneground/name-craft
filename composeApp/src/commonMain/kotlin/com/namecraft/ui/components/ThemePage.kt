@@ -1,5 +1,6 @@
 package com.namecraft.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -25,7 +26,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -66,6 +67,7 @@ import com.namecraft.model.ThemeMode
 import com.namecraft.model.UiDensity
 import com.namecraft.ui.theme.DiffColors
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.Motion
 import com.namecraft.ui.theme.Palettes
 import com.namecraft.ui.theme.SwatchColors
 import com.namecraft.ui.theme.accentWithHue
@@ -200,7 +202,9 @@ private fun PaletteCards(
             }
         }
     }
-    if (showEditor) CustomColor(settings.accent) { rgb -> onChange { it.copy(accent = rgb) } }
+    AnimatedVisibility(showEditor, enter = Motion.unfold, exit = Motion.fold) {
+        CustomColor(settings.accent) { rgb -> onChange { it.copy(accent = rgb) } }
+    }
 }
 
 private val HueRing = Brush.sweepGradient(spectrum())
@@ -209,7 +213,7 @@ private val HueRing = Brush.sweepGradient(spectrum())
 @Composable
 private fun PaletteCard(label: String, swatch: SwatchColors?, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Card(label, selected, onClick, modifier) { hovered ->
-        val scale by animateFloatAsState(if (hovered) 1.08f else 1f)
+        val scale by animateFloatAsState(if (hovered) 1.08f else 1f, Motion.lively())
         Box(Modifier.padding(top = 14.dp, bottom = 2.dp).size(54.dp).scale(scale), contentAlignment = Alignment.Center) {
             val ring = MaterialTheme.colorScheme.surfaceBright
             Canvas(Modifier.matchParentSize()) {
@@ -224,7 +228,7 @@ private fun PaletteCard(label: String, swatch: SwatchColors?, selected: Boolean,
                     drawArc(swatch.sample, startAngle = 225f, sweepAngle = 180f, useCenter = true)
                 }
             }
-            if (selected) {
+            AnimatedVisibility(selected, enter = Motion.popIn, exit = Motion.popOut) {
                 Box(
                     modifier = Modifier.size(28.dp).clip(CircleShape).background(swatch?.sample ?: MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center,
@@ -341,10 +345,11 @@ private fun FineTuning(settings: AppSettings, usesSystemColors: Boolean, onChang
                 Text(SettingsStrings.FINE_TUNING, style = MaterialTheme.typography.titleSmall)
                 if (!open) FieldLabel(SettingsStrings.FINE_TUNING_HINT)
             }
+            val turn by animateFloatAsState(if (open) 180f else 0f, Motion.lively())
             Icon(
-                imageVector = if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector = Icons.Rounded.ExpandMore,
                 contentDescription = null,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(20.dp).rotate(turn),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -107,6 +107,8 @@ enum class RuleKind {
 /** What slides in from the right, one at a time. */
 enum class SidePanel { APPEARANCE, SETTINGS, ACTIVITY }
 
+enum class BannerKind { INFO, DONE, PROBLEM }
+
 data class NameCraftUiState(
     val platformInfo: PlatformInfo,
     val rootRef: String? = null,
@@ -172,6 +174,7 @@ data class NameCraftUiState(
     val isConfirmingRename: Boolean = false,
     val statusBanner: String? = null,
     val bannerOffersUndo: Boolean = false,
+    val bannerKind: BannerKind = BannerKind.INFO,
     val presetError: String? = null,
 ) {
     val includeSubfolders: Boolean get() = settings.includeSubfolders
@@ -217,10 +220,11 @@ data class NameCraftUiState(
 
     fun withOutdatedPreview() = copy(isPreviewStale = true, previewRequest = previewRequest + 1)
 
+    /** Nothing is running or waiting that has to come first. */
+    val isIdle: Boolean get() = !isScanning && !isExecuting && unfinished == null
+
     val canExecute: Boolean
-        get() = !isScanning &&
-            !isExecuting &&
-            unfinished == null &&
+        get() = isIdle &&
             !rulesRest &&
             summary.changedCount > 0 &&
             summary.blockingCount == 0
@@ -569,8 +573,8 @@ class NameCraftController(
         fileSystem.info.isDemoSandbox ||
             storage.writeText(KEY_UNDO, compactJson.encodeToString(_state.value.undoStack))
 
-    private fun showBanner(message: String, offersUndo: Boolean = false) {
-        _state.update { it.copy(statusBanner = message, bannerOffersUndo = offersUndo) }
+    private fun showBanner(message: String, offersUndo: Boolean = false, kind: BannerKind = BannerKind.PROBLEM) {
+        _state.update { it.copy(statusBanner = message, bannerOffersUndo = offersUndo, bannerKind = kind) }
     }
 
     private fun currentStrings() = EnglishStrings
@@ -912,7 +916,7 @@ class NameCraftController(
 
     fun copyText(text: String) {
         storage.copyToClipboard(text)
-        showBanner(currentStrings().copiedToClipboard)
+        showBanner(currentStrings().copiedToClipboard, kind = BannerKind.DONE)
     }
 
     fun formatActivityLogText(): String {
@@ -943,7 +947,7 @@ class NameCraftController(
         if (!snapshot.canExecute) return
         if (snapshot.isPreviewStale) {
             // Only ever apply what the user has seen.
-            showBanner(currentStrings().previewUpdating)
+            showBanner(currentStrings().previewUpdating, kind = BannerKind.INFO)
             return
         }
         val changes = fileSystem.fileChanges
@@ -1045,7 +1049,7 @@ class NameCraftController(
         launchWork(kind, total, canPause = true, fallbackError = "The transfer failed") {
             // Another window may have left one since this one was opened.
             findUnfinishedTransfer()
-            if (_state.value.unfinished != null) return@launchWork showBanner(BatchStrings.UNFINISHED_FIRST)
+            if (_state.value.unfinished != null) return@launchWork showBanner(BatchStrings.UNFINISHED_FIRST, kind = BannerKind.INFO)
             val job = plan()
             val log = openLog(KEY_TRANSFER) ?: throw IllegalStateException(BatchStrings.NO_JOURNAL)
             runTransfer(job, null, ops, log) {
@@ -1255,7 +1259,8 @@ class NameCraftController(
 
     private fun recordResult(result: ExecutionResult, message: String, offersUndo: Boolean, quiet: Boolean) {
         _state.update { it.copy(activityLog = (result.logs + it.activityLog).take(MAX_LOG_ENTRIES)) }
-        if (!quiet) showBanner(message, offersUndo)
+        val isFine = result.failed == 0 && result.skipped == 0
+        if (!quiet) showBanner(message, offersUndo, if (isFine) BannerKind.DONE else BannerKind.PROBLEM)
     }
 
     /**
@@ -1358,6 +1363,7 @@ class NameCraftController(
                         .take(state.settings.undoLimit),
                     statusBanner = currentStrings().interruptedBatch(batch.mappings.size),
                     bannerOffersUndo = true,
+                    bannerKind = BannerKind.INFO,
                 )
             }
             if (!persistUndoHistory()) return@withLock

@@ -14,19 +14,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -72,6 +76,7 @@ import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
 import com.namecraft.state.RuleKind
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.Motion
 
 /** What each token is called on its button. The first ones are the most used. */
 private val TEMPLATE_TOKENS = listOf(
@@ -116,50 +121,54 @@ fun AdvancedRulesPanel(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun AddRule(controller: NameCraftController) {
+    val s = LocalAppStrings.current
+    Section(s.addRule) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (kind in RuleKind.entries) Choice(s.nameOf(kind), selected = false) { controller.addRule(kind) }
+        }
+    }
+}
+
+@Composable
 private fun RuleList(state: NameCraftUiState, controller: NameCraftController, modifier: Modifier) {
     val s = LocalAppStrings.current
     val ui = LocalUi.current
     val rules = state.advancedRules
-    Column(
-        modifier = modifier.clip(ui.shapes.panel).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(ui.gap),
-    ) {
-        Section(s.addRule) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (kind in RuleKind.entries) Choice(s.nameOf(kind), selected = false) { controller.addRule(kind) }
-            }
-        }
-
-        if (rules.isEmpty()) {
+    LazyColumn(modifier.clip(ui.shapes.panel), verticalArrangement = Arrangement.spacedBy(ui.gap)) {
+        item(key = "add") { AddRule(controller) }
+        if (rules.isEmpty()) item(key = "hint") {
             Text(
                 text = s.emptyPipelineHint,
-                modifier = Modifier.padding(horizontal = ui.inset, vertical = ui.gap),
+                modifier = Modifier.animateItem().padding(horizontal = ui.inset, vertical = ui.gap),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(ui.gap)) {
-                rules.forEachIndexed { index, rule ->
-                    CompositionLocalProvider(LocalInContainer provides true) {
-                        RuleCard(
-                            index = index,
-                            totalCount = rules.size,
-                            rule = rule,
-                            onUpdate = controller::updateRule,
-                            onToggleEnabled = { controller.toggleRuleEnabled(rule.id) },
-                            onToggleCollapsed = { controller.toggleRuleCollapsed(rule.id) },
-                            onMove = { controller.moveRule(rule.id, it) },
-                            onDelete = { controller.removeRule(rule.id) },
-                        )
-                    }
-                }
-            }
-            AppButton(s.clearRules, controller::clearCurrentRules, kind = ButtonKind.PLAIN, icon = Icons.Rounded.RestartAlt)
         }
-        ExtraSteps(state, controller)
+        itemsIndexed(rules, key = { _, rule -> rule.id }) { index, rule ->
+            CompositionLocalProvider(LocalInContainer provides true) {
+                RuleCard(
+                    index = index,
+                    totalCount = rules.size,
+                    rule = rule,
+                    onUpdate = controller::updateRule,
+                    onToggleEnabled = { controller.toggleRuleEnabled(rule.id) },
+                    onToggleCollapsed = { controller.toggleRuleCollapsed(rule.id) },
+                    onMove = { controller.moveRule(rule.id, it) },
+                    onDelete = { controller.removeRule(rule.id) },
+                    modifier = Modifier.animateItem(placementSpec = Motion.calm()),
+                )
+            }
+        }
+        if (rules.isNotEmpty()) item(key = "clear") {
+            AppButton(s.clearRules, controller::clearCurrentRules, Modifier.animateItem(), ButtonKind.PLAIN, Icons.Rounded.RestartAlt)
+        }
+        item(key = "extra") {
+            Column(Modifier.animateItem(), verticalArrangement = Arrangement.spacedBy(ui.gap)) { ExtraSteps(state, controller) }
+        }
     }
 }
 
@@ -215,36 +224,29 @@ private fun PresetBar(state: NameCraftUiState, controller: NameCraftController) 
             }
             AppMenu(choosing, { choosing = false }) {
                 if (state.presets.isEmpty()) {
-                    DropdownMenuItem(text = { Text(s.presetEmpty) }, onClick = {}, enabled = false)
+                    MenuItem(s.presetEmpty, enabled = false) {}
                 }
                 for (preset in state.presets) {
-                    DropdownMenuItem(
-                        text = { Text(preset.name) },
-                        onClick = {
-                            choosing = false
-                            controller.loadPreset(preset.id)
-                        },
-                    )
+                    MenuItem(preset.name, Icons.Rounded.Check.takeIf { preset.id == active?.id }) {
+                        choosing = false
+                        controller.loadPreset(preset.id)
+                    }
                 }
             }
         }
         IconAction(Icons.Rounded.BookmarkAdd, s.presetSave, { naming = true }, enabled = state.advancedRules.isNotEmpty())
         Box {
-            IconAction(Icons.Rounded.MoreVert, s.presets, { showMore = true })
+            IconAction(Icons.Rounded.MoreVert, s.presets, { showMore = true }, active = showMore)
             AppMenu(showMore, { showMore = false }) {
                 @Composable
-                fun item(label: String, enabled: Boolean = true, action: () -> Unit) = DropdownMenuItem(
-                    text = { Text(label) },
-                    onClick = {
-                        showMore = false
-                        action()
-                    },
-                    enabled = enabled,
-                )
-                item(s.presetRename, active != null) { renaming = active }
-                item(s.presetDelete, active != null) { deleting = active }
-                item(s.presetImport) { importing = true }
-                item(s.presetExport, state.presets.isNotEmpty()) { controller.copyText(controller.exportPresetsJson()) }
+                fun item(label: String, icon: ImageVector, enabled: Boolean = true, action: () -> Unit) = MenuItem(label, icon, enabled) {
+                    showMore = false
+                    action()
+                }
+                item(s.presetRename, Icons.Rounded.Edit, active != null) { renaming = active }
+                item(s.presetDelete, Icons.Rounded.Delete, active != null) { deleting = active }
+                item(s.presetImport, Icons.Rounded.ContentPaste) { importing = true }
+                item(s.presetExport, Icons.Rounded.ContentCopy, state.presets.isNotEmpty()) { controller.copyText(controller.exportPresetsJson()) }
             }
         }
     }
@@ -299,6 +301,7 @@ private fun RuleCard(
     onToggleCollapsed: () -> Unit,
     onMove: (Int) -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val s = LocalAppStrings.current
     val ui = LocalUi.current
@@ -316,7 +319,7 @@ private fun RuleCard(
     val summary = if (rule.collapsed) ruleSummary(rule) else ""
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(ui.shapes.panel)
             .background(colors.surfaceBright)

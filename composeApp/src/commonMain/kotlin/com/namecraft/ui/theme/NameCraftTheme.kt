@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
@@ -161,6 +162,7 @@ fun NameCraftTheme(
     ) {
         MaterialTheme(
             colorScheme = colors,
+            motionScheme = MotionScheme.expressive(),
             typography = typography,
             shapes = Shapes(
                 extraSmall = metrics.shapes.menuShape,

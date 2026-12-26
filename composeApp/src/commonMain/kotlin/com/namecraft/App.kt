@@ -1,5 +1,14 @@
 package com.namecraft
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
@@ -32,8 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -48,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.namecraft.engine.UpdateStatus
@@ -58,6 +67,7 @@ import com.namecraft.i18n.SettingsStrings
 import com.namecraft.model.EditorMode
 import com.namecraft.platform.createPlatformFileSystem
 import com.namecraft.platform.createPlatformStorage
+import com.namecraft.state.BannerKind
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
 import com.namecraft.state.SidePanel
@@ -77,12 +87,19 @@ import com.namecraft.ui.components.MoreMenu
 import com.namecraft.ui.components.PreviewPane
 import com.namecraft.ui.components.SettingsPanel
 import com.namecraft.ui.components.SettingsTab
+import com.namecraft.ui.components.SheetWidth
 import com.namecraft.ui.components.SideSheet
 import com.namecraft.ui.components.SimpleRulesPanel
 import com.namecraft.ui.components.SystemColors
+import com.namecraft.ui.components.ToastHost
+import com.namecraft.ui.components.ToastVisuals
 import com.namecraft.ui.components.UpdateDialog
+import com.namecraft.ui.components.viewerWidth
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.Motion
 import com.namecraft.ui.theme.NameCraftTheme
+
+private val RulesWidth = 348.dp
 
 @Composable
 fun rememberNameCraftController(): NameCraftController {
@@ -124,10 +141,7 @@ fun App(
     LaunchedEffect(state.statusBanner) {
         val message = state.statusBanner ?: return@LaunchedEffect
         val result = snackbar.showSnackbar(
-            message = message,
-            actionLabel = if (state.bannerOffersUndo) strings.undoButton else null,
-            withDismissAction = true,
-            duration = if (state.bannerOffersUndo) SnackbarDuration.Long else SnackbarDuration.Short,
+            ToastVisuals(message, strings.undoButton.takeIf { state.bannerOffersUndo }, state.bannerKind),
         )
         controller.dismissBanner()
         if (result == SnackbarResult.ActionPerformed) controller.undoLastBatch()
@@ -139,10 +153,7 @@ fun App(
         val update = updates.status as? UpdateStatus.Available
         if (!updates.isAnnounced || update == null) return@LaunchedEffect
         val result = snackbar.showSnackbar(
-            message = SettingsStrings.updateAvailable(update.version),
-            actionLabel = SettingsStrings.UPDATES_SHOW,
-            withDismissAction = true,
-            duration = SnackbarDuration.Long,
+            ToastVisuals(SettingsStrings.updateAvailable(update.version), SettingsStrings.UPDATES_SHOW, BannerKind.INFO),
         )
         if (result == SnackbarResult.ActionPerformed) controller.updates.show() else controller.updates.dismissAnnouncement()
     }
@@ -158,12 +169,12 @@ fun App(
                     TopBar(state, controller, isWide)
                     if (isWide) {
                         Row(Modifier.weight(1f)) {
-                            RulesPane(state, controller, Modifier.width(348.dp).fillMaxHeight())
+                            RulesPane(state, controller, Modifier.width(RulesWidth).fillMaxHeight())
                             PreviewPane(state, controller, Modifier.weight(1f).fillMaxHeight().padding(end = LocalUi.current.edge))
                         }
                     } else {
-                        Box(Modifier.weight(1f)) {
-                            if (compactTab == 0) RulesPane(state, controller, Modifier.fillMaxSize())
+                        AnimatedContent(compactTab, Modifier.weight(1f).clipToBounds(), { Motion.sideways(targetState > initialState) }) { tab ->
+                            if (tab == 0) RulesPane(state, controller, Modifier.fillMaxSize())
                             else PreviewPane(state, controller, Modifier.fillMaxSize().padding(horizontal = LocalUi.current.edge))
                         }
                         CompactTabs(state, compactTab) { compactTab = it }
@@ -205,14 +216,22 @@ fun App(
                         )
                     }
                 }
-                SnackbarHost(
-                    hostState = snackbar,
-                    // Clear of the buttons at the bottom, which often come next.
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (isWide) 72.dp else 190.dp),
+                // Over the list, and clear of what is open beside it and of the buttons below, which often come next.
+                val hasSheet = isWide && state.sidePanel != null
+                val viewer = viewerWidth(maxWidth - RulesWidth - LocalUi.current.edge).takeIf { isWide && state.viewedId != null }
+                val left by animateDpAsState(if (isWide && !hasSheet) RulesWidth else 0.dp, Motion.calm())
+                val right by animateDpAsState(if (hasSheet) SheetWidth + 8.dp else viewer ?: 0.dp, Motion.calm())
+                ToastHost(
+                    state = snackbar,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = left, end = right, bottom = if (isWide) 64.dp else 182.dp),
                 )
             }
 
-            if (isDropTargetActive) DropOverlay()
+            AnimatedVisibility(
+                visible = isDropTargetActive,
+                enter = fadeIn(tween(140)) + scaleIn(Motion.lively(), initialScale = 0.94f),
+                exit = fadeOut(tween(140)),
+            ) { DropOverlay() }
 
             (updates.status as? UpdateStatus.Available)?.takeIf { updates.isShown }?.let {
                 UpdateDialog(it, canReload = !state.isExecuting, onDismiss = controller.updates::dismiss)
@@ -256,6 +275,17 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        AnimatedVisibility(
+            visible = state.undoStack.isNotEmpty(),
+            enter = expandHorizontally(Motion.calm(), Alignment.End, clip = false) + Motion.popIn,
+            exit = shrinkHorizontally(Motion.calm(), Alignment.End, clip = false) + Motion.popOut,
+        ) {
+            // Counts down to nothing while it goes away.
+            val label = s.undoWithCount(state.undoStack.size.coerceAtLeast(1))
+            val icon = Icons.AutoMirrored.Rounded.Undo
+            if (isWide) AppButton(label, controller::undoLastBatch, icon = icon, enabled = state.isIdle)
+            else IconAction(icon, s.undoButton, controller::undoLastBatch, enabled = state.isIdle)
+        }
         when {
             !state.platformInfo.canOpenFolders -> {}
             isWide -> {
@@ -304,14 +334,16 @@ private fun RulesPane(state: NameCraftUiState, controller: NameCraftController, 
             EditorModeSwitch(state.editorMode, controller::setEditorMode)
         }
         val content = Modifier.weight(1f).fillMaxWidth()
-        when (state.editorMode) {
-            EditorMode.SIMPLE -> SimpleRulesPanel(
-                config = state.simpleConfig,
-                onUpdate = controller::updateSimpleConfig,
-                onClear = controller::clearCurrentRules,
-                modifier = content,
-            ) { ExtraSteps(state, controller) }
-            EditorMode.ADVANCED -> AdvancedRulesPanel(state, controller, content)
+        AnimatedContent(state.editorMode, content.clipToBounds(), { Motion.sideways(targetState > initialState) }) { mode ->
+            when (mode) {
+                EditorMode.SIMPLE -> SimpleRulesPanel(
+                    config = state.simpleConfig,
+                    onUpdate = controller::updateSimpleConfig,
+                    onClear = controller::clearCurrentRules,
+                    modifier = Modifier.fillMaxSize(),
+                ) { ExtraSteps(state, controller) }
+                EditorMode.ADVANCED -> AdvancedRulesPanel(state, controller, Modifier.fillMaxSize())
+            }
         }
         state.sourceNote?.let { note ->
             Text(

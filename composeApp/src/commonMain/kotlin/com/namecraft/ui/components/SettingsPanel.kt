@@ -48,8 +48,8 @@ fun SettingsPanel(
     initialTab: SettingsTab = SettingsTab.RENAMING,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    OptionsSheet(LocalAppStrings.current.settings, SettingsTab.entries.filter { it != SettingsTab.ADVANCED || platform.canChangeFiles || platform.canTransfer || onOpenSamples != null }, tab, { tab = it }, { it.title }, onClose, modifier) {
-        when (tab) {
+    OptionsSheet(LocalAppStrings.current.settings, SettingsTab.entries.filter { it != SettingsTab.ADVANCED || platform.canChangeFiles || platform.canTransfer || onOpenSamples != null }, tab, { tab = it }, { it.title }, onClose, modifier) { page ->
+        when (page) {
             SettingsTab.RENAMING -> RenamingPage(settings, onChange)
             SettingsTab.ORDER -> OrderPage(settings, onChange)
             SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset) {

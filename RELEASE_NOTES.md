@@ -2,7 +2,10 @@ An early version of Name Craft, which renames many files at once. New names appe
 
 ## What's new
 
-- The Rename and Undo buttons move aside together with the list when you look into a file.
+- **Undo** has moved to the top, next to *Open folder*.
+- The Rename button moves aside together with the list when you look into a file.
+- Messages are small and in the colors of the app, and stay clear of the file you look into.
+- More things move instead of jumping: pages, rows, rules, check marks, dialogs and the progress.
 - In the browser, the sample files are under *Settings > Advanced*.
 
 ## What it can do

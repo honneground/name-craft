@@ -273,7 +273,7 @@ class FileChangesTest {
     fun aStoppedMoveDoesNotGoOnAfterACrash() = runBlocking {
         pausedMove()
         val storage = DesktopStorage(File(root, "config"))
-        val log = storage.openLog("transfer_journal", keep = true)!!
+        val log = storage.openWhenFree("transfer_journal", keep = true)
         TransferJournal(log).goOn(TransferRun.USER)
         TransferJournal(log).pause()
         log.close()
@@ -315,6 +315,20 @@ class FileChangesTest {
         assertEquals(20, files.list()!!.size)
     }
 
+    /** A controller that has just started may still be looking into the log. */
+    private suspend fun DesktopStorage.openWhenFree(key: String, keep: Boolean = false): AppendLog = withTimeout(5_000) {
+        var log: AppendLog? = null
+        while (log == null) {
+            log = try {
+                openLog(key, keep)
+            } catch (_: LogBusyException) {
+                null
+            }
+            if (log == null) delay(10)
+        }
+        log
+    }
+
     @Test
     fun aTransferWhoseHistoryWasNotStoredIsNotOfferedAgain() = runBlocking {
         create("a.txt")
@@ -325,7 +339,7 @@ class FileChangesTest {
         val job = TransferJob.of(c.state.value.previewItems, Destination(out.path, "out"), false, null, "files", "t9", 1L)
         File(files, "a.txt").renameTo(File(out, "a.txt"))
         val storage = DesktopStorage(File(root, "config"))
-        val log = storage.openLog("transfer_journal")!!
+        val log = storage.openWhenFree("transfer_journal")
         TransferJournal(log).begin(job)
         TransferJournal(log).mark(TransferStep(0, TransferState.DONE, File(out, "a.txt").path))
         log.close()

@@ -56,8 +56,8 @@ fun AppearancePanel(
     initialTab: AppearanceTab = AppearanceTab.THEME,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
-    OptionsSheet(SettingsStrings.APPEARANCE, AppearanceTab.entries, tab, { tab = it }, { it.title }, onClose, modifier) {
-        when (tab) {
+    OptionsSheet(SettingsStrings.APPEARANCE, AppearanceTab.entries, tab, { tab = it }, { it.title }, onClose, modifier) { page ->
+        when (page) {
             AppearanceTab.THEME -> ThemePage(settings, systemColors, onChange)
             AppearanceTab.FILE_LIST -> FileListPage(settings, platform, onChange)
         }

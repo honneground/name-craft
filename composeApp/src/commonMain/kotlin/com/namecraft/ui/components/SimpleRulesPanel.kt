@@ -1,5 +1,6 @@
 package com.namecraft.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import com.namecraft.model.CaseMode
 import com.namecraft.model.InsertPosition
 import com.namecraft.model.SimpleConfig
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.Motion
 
 @Composable
 fun SimpleRulesPanel(
@@ -117,7 +119,7 @@ fun SimpleRulesPanel(
             CheckOption(s.cleanSpaces, config.cleanSpaces, { v -> onUpdate { it.copy(cleanSpaces = v) } })
         }
         extraSteps()
-        if (!config.isEmpty) {
+        AnimatedVisibility(!config.isEmpty, enter = Motion.unfold, exit = Motion.fold) {
             AppButton(s.reset, onClear, kind = ButtonKind.PLAIN, icon = Icons.Rounded.RestartAlt)
         }
     }

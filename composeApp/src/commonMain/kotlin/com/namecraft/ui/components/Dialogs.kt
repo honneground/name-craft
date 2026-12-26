@@ -1,13 +1,15 @@
 package com.namecraft.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -34,6 +38,7 @@ import com.namecraft.i18n.LocalAppStrings
 import com.namecraft.model.PreviewItem
 import com.namecraft.model.splitName
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.Motion
 
 /** Dialogs open in a layer of their own, which would drop the interface size chosen in the settings. */
 @Composable
@@ -48,8 +53,16 @@ internal fun AppDialog(
     val scaled: @Composable (@Composable () -> Unit) -> Unit = { content ->
         CompositionLocalProvider(LocalDensity provides density, LocalInContainer provides false, content = content)
     }
+    // Dialogs only appear by themselves on Android.
+    val scale = remember { Animatable(0.88f) }
+    LaunchedEffect(Unit) { scale.animateTo(1f, Motion.lively()) }
     AlertDialog(
         onDismissRequest = onDismissRequest,
+        modifier = Modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+            alpha = ((scale.value - 0.88f) / 0.08f).coerceIn(0f, 1f)
+        },
         title = { scaled { Text(title, style = MaterialTheme.typography.titleLarge) } },
         text = { scaled(text) },
         dismissButton = { scaled(dismissButton) },
@@ -175,7 +188,7 @@ fun NameEditDialog(entry: PreviewItem, onConfirm: (String) -> Unit, onDismiss: (
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(entry.item.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
+                TextField(
                     value = name,
                     onValueChange = { name = it },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent {
@@ -185,7 +198,14 @@ fun NameEditDialog(entry: PreviewItem, onConfirm: (String) -> Unit, onDismiss: (
                     label = { Text(BatchStrings.EDIT_NAME_LABEL) },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalUi.current.nameFont),
-                    shape = LocalUi.current.shapes.card,
+                    shape = LocalUi.current.shapes.field,
+                    // Filled like the other fields, without the line below.
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceBright,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceBright,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
                 )
             }
         },

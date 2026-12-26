@@ -144,24 +144,25 @@ fun AppButton(
 ) {
     val ui = LocalUi.current
     val colors = MaterialTheme.colorScheme
-    val background = when (kind) {
+    val background by animateColorAsState(when (kind) {
         ButtonKind.PRIMARY -> if (enabled) colors.primary else colors.surfaceContainerHighest
         ButtonKind.DANGER -> colors.error
         ButtonKind.SECONDARY -> colors.secondaryContainer
         ButtonKind.PLAIN -> Color.Transparent
-    }
-    val foreground = when (kind) {
+    })
+    val foreground by animateColorAsState(when (kind) {
         ButtonKind.PRIMARY -> if (enabled) colors.onPrimary else colors.onSurfaceVariant
         ButtonKind.DANGER -> colors.onError
         ButtonKind.SECONDARY -> colors.onSecondaryContainer
         ButtonKind.PLAIN -> plainColor
-    }
+    })
+    val strength by animateFloatAsState(if (enabled || kind == ButtonKind.PRIMARY) 1f else 0.45f)
     val height = if (large) ui.control + 8.dp else ui.control
     val interactions = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .height(height)
-            .alpha(if (enabled || kind == ButtonKind.PRIMARY) 1f else 0.45f)
+            .alpha(strength)
             .clip(pressShape(interactions, ui.shapes.buttonRadius(height)))
             .background(background)
             .clickable(interactions, LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
@@ -345,6 +346,7 @@ fun <T> Segmented(
         options.forEachIndexed { index, option ->
             val isSelected = option == selected
             val background by animateColorAsState(if (isSelected) colors.primary else well)
+            val foreground by animateColorAsState(if (isSelected) colors.onPrimary else colors.onSurfaceVariant)
             val start by animateDpAsState(if (isSelected || index == 0) full else ui.shapes.joint, motion)
             val end by animateDpAsState(if (isSelected || index == options.lastIndex) full else ui.shapes.joint, motion)
             Box(
@@ -366,7 +368,7 @@ fun <T> Segmented(
                 Text(
                     text = labelOf(option),
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                    color = foreground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -383,6 +385,7 @@ fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     val height = ui.control - 4.dp
     val interactions = remember { MutableInteractionSource() }
     val background by animateColorAsState(if (selected) colors.primary else wellColor())
+    val foreground by animateColorAsState(if (selected) colors.onPrimary else colors.onSurface)
     Box(
         modifier = Modifier
             .height(height)
@@ -395,7 +398,7 @@ fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.onPrimary else colors.onSurface,
+            color = foreground,
         )
     }
 }
@@ -413,7 +416,7 @@ fun CheckOption(
     val height = ui.control - 4.dp
     val interactions = remember { MutableInteractionSource() }
     val background by animateColorAsState(if (checked) colors.secondaryContainer else wellColor())
-    val foreground = if (checked) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val foreground by animateColorAsState(if (checked) colors.onSecondaryContainer else colors.onSurfaceVariant)
     Row(
         modifier = modifier
             .height(height)
@@ -686,6 +689,8 @@ fun AppMenu(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnSco
 fun MenuItem(label: String, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) = DropdownMenuItem(
     text = { Text(label) },
     onClick = onClick,
+    // A rounded piece of its own, like all that can be chosen here.
+    modifier = Modifier.padding(horizontal = 6.dp).clip(LocalUi.current.shapes.field),
     leadingIcon = icon?.let { { Icon(it, null, Modifier.size(20.dp)) } },
     enabled = enabled,
 )

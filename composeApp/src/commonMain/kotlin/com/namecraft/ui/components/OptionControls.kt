@@ -1,6 +1,7 @@
 package com.namecraft.ui.components
 
-import androidx.compose.foundation.ScrollState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,8 +10,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.namecraft.i18n.SettingsStrings
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.Motion
 
 /** A sheet with a few pages of options. Every change applies at once, so there is nothing to confirm or to lose. */
 @Composable
@@ -39,7 +43,7 @@ internal fun <T> OptionsSheet(
     titleOf: (T) -> String,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.(T) -> Unit,
 ) {
     val ui = LocalUi.current
     Column(modifier) {
@@ -51,15 +55,20 @@ internal fun <T> OptionsSheet(
             labelOf = titleOf,
             modifier = Modifier.fillMaxWidth().padding(start = ui.edge, end = ui.edge, top = ui.gap),
         )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = ui.edge, vertical = ui.gap)
-                .clip(ui.shapes.card)
-                .verticalScroll(remember(page) { ScrollState(0) }),
-            verticalArrangement = Arrangement.spacedBy(ui.section),
-            content = content,
-        )
+        AnimatedContent(
+            targetState = page,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = { Motion.sideways(pages.indexOf(targetState) > pages.indexOf(initialState)) },
+        ) { shown ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = ui.edge, vertical = ui.gap)
+                    .clip(ui.shapes.card)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(ui.section),
+            ) { content(shown) }
+        }
     }
 }
 
@@ -91,7 +100,11 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
     Column(verticalArrangement = Arrangement.spacedBy(ui.gap)) {
         if (title != null) GroupTitle(title)
         CompositionLocalProvider(LocalInContainer provides true) {
-            Column(Modifier.clip(ui.shapes.card), verticalArrangement = Arrangement.spacedBy(SegmentGap), content = content)
+            Column(
+                modifier = Modifier.clip(ui.shapes.card).animateContentSize(Motion.calm()),
+                verticalArrangement = Arrangement.spacedBy(SegmentGap),
+                content = content,
+            )
         }
     }
 }

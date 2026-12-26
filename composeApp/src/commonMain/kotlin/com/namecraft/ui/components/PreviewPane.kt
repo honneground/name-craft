@@ -1,7 +1,10 @@
 package com.namecraft.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -24,7 +27,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,8 +44,6 @@ import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
@@ -64,8 +64,9 @@ import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -127,11 +129,14 @@ import com.namecraft.model.StateChange
 import com.namecraft.platform.PlatformKind
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
+import com.namecraft.state.UnfinishedTransfer
 import com.namecraft.state.batchKind
 import com.namecraft.ui.theme.DiffColors
 import com.namecraft.ui.theme.LocalDiffColors
 import com.namecraft.ui.theme.LocalUi
+import com.namecraft.ui.theme.Motion
 import com.namecraft.ui.theme.kindColors
+import com.namecraft.ui.theme.rememberLast
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -152,7 +157,6 @@ internal val RowGap = 2.dp
 fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifier: Modifier = Modifier) {
     val ui = LocalUi.current
     val hasSource = state.rootRef != null
-    val hasActions = hasSource || state.undoStack.isNotEmpty()
     var editing by remember { mutableStateOf<PreviewItem?>(null) }
     var pastingNames by remember { mutableStateOf(false) }
     BoxWithConstraints(modifier) {
@@ -168,12 +172,12 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
                         Column {
                             Progress(state, controller)
                             Unfinished(state, controller)
-                            if (hasActions) ActionBar(state, controller, hasRoom)
+                            if (hasSource) ActionBar(state, controller, hasRoom)
                         }
                     }
                 },
             ) {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = if (hasActions) 0.dp else ui.edge)) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(bottom = if (hasSource) 0.dp else ui.edge)) {
                     // The viewer takes its room from here, so the columns go by what is left.
                     val isListWide = maxWidth >= 460.dp
                     val columns = VisibleColumns(
@@ -181,14 +185,19 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
                         modified = state.settings.showModified && maxWidth >= 740.dp,
                         isRoomy = maxWidth >= 640.dp,
                     )
-                    Column(Modifier.fillMaxSize().clip(ui.shapes.panel), verticalArrangement = Arrangement.spacedBy(RowGap)) {
-                        if (!hasSource) {
-                            Blank { if (!state.isScanning) StartScreen(state, controller) }
-                        } else if (state.visiblePreviewItems.isEmpty()) {
-                            Blank { if (!state.isScanning && !state.isPreviewStale) NothingToShow(state) }
-                        } else {
-                            if (isListWide) ColumnHeader(state, controller, columns)
-                            PreviewList(state, controller, columns, isListWide) { editing = it }
+                    val shown = when {
+                        !hasSource -> Shown.START
+                        state.visiblePreviewItems.isEmpty() -> Shown.NOTHING
+                        else -> Shown.LIST
+                    }
+                    AnimatedContent(shown, Modifier.fillMaxSize().clip(ui.shapes.panel), { Motion.swap() }) { part ->
+                        when (part) {
+                            Shown.START -> Blank { if (!state.isScanning) StartScreen(state, controller) }
+                            Shown.NOTHING -> Blank { if (!state.isScanning && !state.isPreviewStale) NothingToShow(state) }
+                            Shown.LIST -> Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+                                if (isListWide) ColumnHeader(state, controller, columns)
+                                PreviewList(state, controller, columns, isListWide) { editing = it }
+                            }
                         }
                     }
                 }
@@ -218,6 +227,9 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
     }
 }
 
+/** How much the viewer takes of a pane this wide; null where it covers the list instead. */
+fun viewerWidth(pane: Dp): Dp? = if (pane >= 500.dp) (pane * 0.4f).coerceIn(240.dp, 400.dp) else null
+
 /**
  * The [list], and what is in the item the user clicked. That pushes in from the right and narrows
  * the list and the buttons [below] it, so everything can be used together. A phone has no room for
@@ -237,8 +249,9 @@ private fun WithViewer(
     var last by remember { mutableStateOf(found) }
     SideEffect { if (found != null) last = found }
     val isOpen = found != null || (last != null && state.viewedId != null && (state.isExecuting || state.isScanning))
-    val isBeside = maxWidth >= 500.dp
-    val width = if (isBeside) (maxWidth * 0.4f).coerceIn(240.dp, 400.dp) else maxWidth
+    val beside = viewerWidth(maxWidth)
+    val isBeside = beside != null
+    val width = beside ?: maxWidth
 
     val viewer: @Composable () -> Unit = {
         (found ?: last)?.let { item ->
@@ -390,6 +403,8 @@ private fun Toolbar(
     }
 }
 
+private enum class Shown { START, NOTHING, LIST }
+
 internal data class VisibleColumns(val size: Boolean, val modified: Boolean, val isRoomy: Boolean = true)
 
 @Composable
@@ -415,10 +430,11 @@ private fun ColumnHeader(state: NameCraftUiState, controller: NameCraftControlle
                 maxLines = 1,
             )
             if (active) {
+                val turn by animateFloatAsState(if (settings.sortDescending) 180f else 0f, Motion.lively())
                 Icon(
-                    imageVector = if (settings.sortDescending) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                    imageVector = Icons.Rounded.ArrowUpward,
                     contentDescription = null,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(12.dp).rotate(turn),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -458,6 +474,8 @@ private fun IncludeMark(state: ToggleableState, label: String, onToggle: () -> U
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(6.dp)
     val isOff = state == ToggleableState.Off
+    val fill by animateColorAsState(if (isOff) colors.surfaceContainerHigh else colors.primary)
+    val edge by animateColorAsState(if (isOff) colors.outline else colors.primary)
     Box(
         modifier = Modifier
             .size(width = 22.dp, height = 28.dp)
@@ -469,12 +487,12 @@ private fun IncludeMark(state: ToggleableState, label: String, onToggle: () -> U
             modifier = Modifier
                 .size(18.dp)
                 .clip(shape)
-                .background(if (isOff) colors.surfaceContainerHigh else colors.primary)
-                .then(if (isOff) Modifier.border(1.5.dp, colors.outline, shape) else Modifier),
+                .background(fill)
+                .border(1.5.dp, edge, shape),
             contentAlignment = Alignment.Center,
         ) {
-            if (!isOff) {
-                val icon = if (state == ToggleableState.On) Icons.Rounded.Check else Icons.Rounded.Remove
+            AnimatedVisibility(!isOff, enter = Motion.popIn, exit = Motion.popOut) {
+                val icon = if (state == ToggleableState.Indeterminate) Icons.Rounded.Remove else Icons.Rounded.Check
                 Icon(icon, null, Modifier.size(14.dp), tint = colors.onPrimary)
             }
         }
@@ -499,8 +517,9 @@ internal class RowActions(
 
 @Composable
 private fun RowMenu(entry: PreviewItem, actions: RowActions, visible: Boolean) {
-    Box(Modifier.width(MenuWidth).alpha(if (visible) 1f else 0f)) {
-        var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
+    val alpha by animateFloatAsState(if (visible || open) 1f else 0f, tween(120))
+    Box(Modifier.width(MenuWidth).alpha(alpha)) {
         IconAction(Icons.Rounded.MoreVert, BatchStrings.ROW_MENU, { open = true }, size = MenuWidth, active = open)
         AppMenu(open, { open = false }) {
             @Composable
@@ -550,6 +569,8 @@ private fun PreviewList(
                 val id = entry.item.id
                 PreviewRow(
                     entry, settings, columns, isWide, index % 2 == 1, state.includeSubfolders,
+                    // Slides to its new place when the order changes. The one under the finger is already there.
+                    modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = if (drag.id == id) null else Motion.calm(), fadeOutSpec = null),
                     isLast = index == items.lastIndex,
                     isDragged = drag.id == id,
                     actions = RowActions(
@@ -588,6 +609,7 @@ internal fun PreviewRow(
     isWide: Boolean,
     isOdd: Boolean,
     showPath: Boolean,
+    modifier: Modifier = Modifier,
     /** Closes the container with its round corners, also when the list is shorter than the pane. */
     isLast: Boolean = false,
     isDragged: Boolean = false,
@@ -604,8 +626,9 @@ internal fun PreviewRow(
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val view by rememberUpdatedState(actions?.view ?: {})
-    val faded = if (entry.isExcluded) Modifier.alpha(0.45f) else Modifier
-    val background = when {
+    val strength by animateFloatAsState(if (entry.isExcluded) 0.45f else 1f)
+    val faded = if (strength < 1f) Modifier.alpha(strength) else Modifier
+    val wanted = when {
         isDragged -> colors.primaryContainer
         actions?.isViewed == true -> colors.secondaryContainer
         entry.hasBlockingIssue -> colors.errorContainer.copy(alpha = 0.55f).compositeOver(colors.surfaceBright)
@@ -613,8 +636,9 @@ internal fun PreviewRow(
         hovered -> lerp(colors.surfaceBright, colors.primaryContainer, 0.45f)
         else -> colors.surfaceBright
     }
+    val background by animateColorAsState(wanted, tween(120))
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(background)
@@ -798,8 +822,17 @@ private fun diffText(segments: List<DiffSegment>, highlight: ChangeHighlight, co
 
 @Composable
 private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
+    val running = state.takeIf { it.isScanning || it.isExecuting || it.detailsTotal > 0 }
+    val shown = rememberLast(running)
+    AnimatedVisibility(running != null, enter = Motion.unfold, exit = Motion.fold) {
+        if (shown != null) Running(shown, controller)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Running(state: NameCraftUiState, controller: NameCraftController) {
     val isReading = state.detailsTotal > 0
-    if (!state.isScanning && !state.isExecuting && !isReading) return
     val s = LocalAppStrings.current
     val ui = LocalUi.current
     Row(
@@ -817,13 +850,14 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
-            val bar = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
+            val bar = Modifier.fillMaxWidth()
             if (state.isExecuting || (isReading && !state.isScanning)) {
                 val done = if (state.isExecuting) (state.executionDone + state.executionPart) / state.executionTotal.coerceAtLeast(1)
                 else state.detailsDone.toFloat() / state.detailsTotal
-                LinearProgressIndicator(progress = { done.coerceIn(0f, 1f) }, modifier = bar)
+                val smooth by animateFloatAsState(done.coerceIn(0f, 1f), Motion.calm())
+                LinearWavyProgressIndicator(progress = { smooth.coerceIn(0f, 1f) }, modifier = bar)
             } else {
-                LinearProgressIndicator(bar)
+                LinearWavyProgressIndicator(bar)
             }
         }
         if (state.isScanning) AppButton(s.cancel, controller::cancelScan, kind = ButtonKind.PLAIN)
@@ -836,8 +870,15 @@ private fun Progress(state: NameCraftUiState, controller: NameCraftController) {
 /** Stays until the user decides, since files may be waiting in two places. */
 @Composable
 private fun Unfinished(state: NameCraftUiState, controller: NameCraftController) {
-    val unfinished = state.unfinished ?: return
-    if (state.isExecuting) return
+    val waiting = state.unfinished?.takeIf { !state.isExecuting }
+    val shown = rememberLast(waiting)
+    AnimatedVisibility(waiting != null, enter = Motion.unfold, exit = Motion.fold) {
+        if (shown != null) UnfinishedCard(shown, canGoOn = waiting != null && !state.isScanning, controller)
+    }
+}
+
+@Composable
+private fun UnfinishedCard(unfinished: UnfinishedTransfer, canGoOn: Boolean, controller: NameCraftController) {
     val ui = LocalUi.current
     val colors = MaterialTheme.colorScheme
     Column(
@@ -860,10 +901,10 @@ private fun Unfinished(state: NameCraftUiState, controller: NameCraftController)
             color = colors.onSecondaryContainer,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) {
-            AppButton(BatchStrings.CONTINUE, controller::continueTransfer, kind = ButtonKind.PRIMARY, enabled = !state.isScanning)
+            AppButton(BatchStrings.CONTINUE, controller::continueTransfer, kind = ButtonKind.PRIMARY, enabled = canGoOn)
             AppButton(
                 BatchStrings.STOP_HERE, controller::stopTransfer,
-                kind = ButtonKind.PLAIN, enabled = !state.isScanning, plainColor = colors.onSecondaryContainer,
+                kind = ButtonKind.PLAIN, enabled = canGoOn, plainColor = colors.onSecondaryContainer,
             )
         }
     }
@@ -873,30 +914,21 @@ private fun Unfinished(state: NameCraftUiState, controller: NameCraftController)
 private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, isWide: Boolean) {
     val s = LocalAppStrings.current
     val ui = LocalUi.current
-    val idle = !state.isExecuting && !state.isScanning && state.unfinished == null
-    val buttons: @Composable RowScope.() -> Unit = {
-        val grow = if (isWide) Modifier else Modifier.weight(1f)
-        if (state.undoStack.isNotEmpty()) {
-            AppButton(
-                text = s.undoWithCount(state.undoStack.size),
-                onClick = controller::undoLastBatch,
-                modifier = grow,
-                icon = Icons.AutoMirrored.Rounded.Undo,
-                enabled = idle,
-                large = true,
-            )
-        }
-        if (state.rulesRest) {
-            AppButton(s.applyAgain, controller::reapplyRules, grow, enabled = idle, large = true)
-        } else {
-            AppButton(
-                text = BatchStrings.button(state.batchKind, state.summary.changedCount),
-                onClick = controller::requestRename,
-                modifier = grow,
-                kind = ButtonKind.PRIMARY,
-                enabled = state.canExecute,
-                large = true,
-            )
+    val button: @Composable () -> Unit = {
+        val grow = if (isWide) Modifier else Modifier.fillMaxWidth()
+        AnimatedContent(state.rulesRest, transitionSpec = { Motion.swap() }, contentAlignment = Alignment.CenterEnd) { isDone ->
+            if (isDone) {
+                AppButton(s.applyAgain, controller::reapplyRules, grow, enabled = state.isIdle, large = true)
+            } else {
+                AppButton(
+                    text = BatchStrings.button(state.batchKind, state.summary.changedCount),
+                    onClick = controller::requestRename,
+                    modifier = grow,
+                    kind = ButtonKind.PRIMARY,
+                    enabled = state.canExecute,
+                    large = true,
+                )
+            }
         }
     }
     if (isWide) {
@@ -906,7 +938,7 @@ private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Status(state, controller, Modifier.weight(1f))
-            buttons()
+            button()
         }
     } else {
         Column(
@@ -914,7 +946,7 @@ private fun ActionBar(state: NameCraftUiState, controller: NameCraftController, 
             verticalArrangement = Arrangement.spacedBy(ui.gap),
         ) {
             Status(state, controller, Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(ui.gap)) { buttons() }
+            button()
         }
     }
 }
