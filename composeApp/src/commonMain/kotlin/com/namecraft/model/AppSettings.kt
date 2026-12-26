@@ -99,8 +99,31 @@ data class AppSettings(
         windowHeight = windowHeight.coerceIn(360, 10_000),
     )
 
-    /** Defaults for everything on the settings screen. Window size and toolbar toggles stay. */
-    fun reset(defaults: AppSettings) = defaults.copy(
+    /** This with the look of [other]: everything on the appearance sheet and nothing else. */
+    fun withLookOf(other: AppSettings) = copy(
+        themeMode = other.themeMode,
+        accent = other.accent,
+        useSystemColors = other.useSystemColors,
+        darkStyle = other.darkStyle,
+        surfaceTint = other.surfaceTint,
+        highContrast = other.highContrast,
+        corners = other.corners,
+        density = other.density,
+        zoomPercent = other.zoomPercent,
+        changeHighlight = other.changeHighlight,
+        changePalette = other.changePalette,
+        monospacedNames = other.monospacedNames,
+        showIcons = other.showIcons,
+        showGridLines = other.showGridLines,
+        stripedRows = other.stripedRows,
+        showSize = other.showSize,
+        showModified = other.showModified,
+        sizeFormat = other.sizeFormat,
+        dateStyle = other.dateStyle,
+    )
+
+    /** Defaults for everything on the settings sheet. The look, the window size and the toolbar toggles stay. */
+    fun withDefaultBehavior(defaults: AppSettings) = defaults.withLookOf(this).copy(
         windowWidth = windowWidth,
         windowHeight = windowHeight,
         windowMaximized = windowMaximized,

@@ -1,6 +1,6 @@
 package com.namecraft.i18n
 
-/** Copy of the settings screen. */
+/** Copy of the appearance and settings sheets. */
 object SettingsStrings {
     const val APPEARANCE = "Appearance"
     const val FILE_LIST = "File list"
@@ -10,9 +10,12 @@ object SettingsStrings {
     const val SHORTCUTS = "Shortcuts"
     const val RESET = "Restore defaults"
     const val RESET_TITLE = "Restore default settings?"
-    const val RESET_BODY = "Presets, rules and the undo history stay as they are."
+    const val RESET_BODY = "Appearance, presets, rules and the undo history stay as they are."
+    const val RESET_LOOK_TITLE = "Restore the default appearance?"
+    const val RESET_LOOK_BODY = "Settings, presets and rules stay as they are."
 
     const val THEME = "Theme"
+    const val BRIGHTNESS = "Light or dark"
     const val COLORS = "Colors"
     const val CUSTOM = "Custom"
     const val HUE = "Hue"

@@ -78,7 +78,7 @@ enum class RuleKind {
 }
 
 /** What slides in from the right, one at a time. */
-enum class SidePanel { SETTINGS, ACTIVITY }
+enum class SidePanel { APPEARANCE, SETTINGS, ACTIVITY }
 
 data class NameCraftUiState(
     val platformInfo: PlatformInfo,
@@ -272,7 +272,9 @@ class NameCraftController(
 
     private fun sortFields(s: AppSettings) = listOf(s.sortKey, s.sortDescending, s.naturalSort, s.foldersFirst)
 
-    fun resetSettings() = updateSettings { it.reset(defaultSettings) }
+    fun resetSettings() = updateSettings { it.withDefaultBehavior(defaultSettings) }
+
+    fun resetAppearance() = updateSettings { it.withLookOf(defaultSettings) }
 
     fun openPanel(panel: SidePanel?) = _state.update { it.copy(sidePanel = panel) }
 

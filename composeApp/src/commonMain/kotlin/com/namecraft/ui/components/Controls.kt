@@ -38,6 +38,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -643,3 +646,25 @@ fun Emblem(icon: ImageVector, modifier: Modifier = Modifier) {
         Icon(icon, null, Modifier.size(40.dp), tint = colors.onPrimaryContainer)
     }
 }
+
+/** A button with three dots and what [content] puts behind it. */
+@Composable
+fun MoreMenu(label: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    val density = LocalDensity.current
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconAction(Icons.Rounded.MoreVert, label, { open = true }, active = open)
+        // Menus open in a layer of their own, which would drop the interface size.
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            CompositionLocalProvider(LocalDensity provides density) { content { open = false } }
+        }
+    }
+}
+
+@Composable
+fun MenuItem(label: String, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) = DropdownMenuItem(
+    text = { Text(label) },
+    onClick = onClick,
+    leadingIcon = icon?.let { { Icon(it, null, Modifier.size(20.dp)) } },
+    enabled = enabled,
+)

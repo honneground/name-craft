@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Preview
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.namecraft.i18n.EnglishStrings
 import com.namecraft.i18n.LocalAppStrings
+import com.namecraft.i18n.SettingsStrings
 import com.namecraft.model.EditorMode
 import com.namecraft.platform.createPlatformFileSystem
 import com.namecraft.platform.createPlatformStorage
@@ -61,13 +63,17 @@ import com.namecraft.state.SidePanel
 import com.namecraft.ui.components.ActivityPanel
 import com.namecraft.ui.components.AdvancedRulesPanel
 import com.namecraft.ui.components.AppButton
+import com.namecraft.ui.components.AppearancePanel
+import com.namecraft.ui.components.AppearanceTab
 import com.namecraft.ui.components.BrandMark
 import com.namecraft.ui.components.ConfirmDialog
 import com.namecraft.ui.components.EditorModeSwitch
 import com.namecraft.ui.components.IconAction
+import com.namecraft.ui.components.MenuItem
+import com.namecraft.ui.components.MoreMenu
 import com.namecraft.ui.components.PreviewPane
-import com.namecraft.ui.components.SettingsPage
 import com.namecraft.ui.components.SettingsPanel
+import com.namecraft.ui.components.SettingsTab
 import com.namecraft.ui.components.SideSheet
 import com.namecraft.ui.components.SimpleRulesPanel
 import com.namecraft.ui.components.SystemColors
@@ -92,7 +98,8 @@ fun App(
     dynamicLightColorScheme: ColorScheme? = null,
     dynamicDarkColorScheme: ColorScheme? = null,
     isDropTargetActive: Boolean = false,
-    initialSettingsPage: SettingsPage = SettingsPage.APPEARANCE,
+    initialAppearanceTab: AppearanceTab = AppearanceTab.THEME,
+    initialSettingsTab: SettingsTab = SettingsTab.RENAMING,
 ) {
     val state by controller.state.collectAsState()
     val strings = EnglishStrings
@@ -142,14 +149,22 @@ fun App(
                 }
                 SideSheet(state.sidePanel, floating = isWide, onClose = { controller.openPanel(null) }) { panel ->
                     when (panel) {
-                        SidePanel.SETTINGS -> SettingsPanel(
+                        SidePanel.APPEARANCE -> AppearancePanel(
                             settings = state.settings,
                             platform = state.platformInfo,
                             systemColors = systemColors,
                             onChange = controller::updateSettings,
+                            onReset = controller::resetAppearance,
+                            onClose = { controller.openPanel(null) },
+                            initialTab = initialAppearanceTab,
+                        )
+                        SidePanel.SETTINGS -> SettingsPanel(
+                            settings = state.settings,
+                            platform = state.platformInfo,
+                            onChange = controller::updateSettings,
                             onReset = controller::resetSettings,
                             onClose = { controller.openPanel(null) },
-                            initialPage = initialSettingsPage,
+                            initialTab = initialSettingsTab,
                         )
                         SidePanel.ACTIVITY -> ActivityPanel(
                             entries = state.activityLog,
@@ -226,14 +241,25 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
                 }
             }
         }
-        IconAction(
-            Icons.Rounded.History, s.activityLog, { controller.togglePanel(SidePanel.ACTIVITY) },
-            active = state.sidePanel == SidePanel.ACTIVITY,
+        val panels = listOf(
+            Triple(SidePanel.ACTIVITY, s.activityLog, Icons.Rounded.History),
+            Triple(SidePanel.APPEARANCE, SettingsStrings.APPEARANCE, Icons.Rounded.Palette),
+            Triple(SidePanel.SETTINGS, s.settings, Icons.Rounded.Settings),
         )
-        IconAction(
-            Icons.Rounded.Settings, s.settings, { controller.togglePanel(SidePanel.SETTINGS) },
-            active = state.sidePanel == SidePanel.SETTINGS,
-        )
+        if (isWide) {
+            for ((panel, label, icon) in panels) {
+                IconAction(icon, label, { controller.togglePanel(panel) }, active = state.sidePanel == panel)
+            }
+        } else {
+            MoreMenu(s.more) { close ->
+                for ((panel, label, icon) in panels) {
+                    MenuItem(label, icon) {
+                        close()
+                        controller.openPanel(panel)
+                    }
+                }
+            }
+        }
     }
 }
 

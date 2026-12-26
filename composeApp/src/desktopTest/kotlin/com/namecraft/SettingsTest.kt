@@ -81,7 +81,10 @@ class SettingsTest {
         val c = controller()
         c.updateSettings { it.copy(accent = 1, windowWidth = 900, includeHidden = true, undoLimit = 5) }
         c.resetSettings()
-        assertEquals(AppSettings(windowWidth = 900, includeHidden = true), c.state.value.settings)
+        assertEquals(AppSettings(accent = 1, windowWidth = 900, includeHidden = true), c.state.value.settings)
+        c.updateSettings { it.copy(undoLimit = 5) }
+        c.resetAppearance()
+        assertEquals(AppSettings(windowWidth = 900, includeHidden = true, undoLimit = 5), c.state.value.settings)
     }
 
     @Test

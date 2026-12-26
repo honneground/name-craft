@@ -93,6 +93,11 @@ kotlin {
     }
 }
 
+tasks.withType<Test>().configureEach {
+    // Test classes share nothing, and drawing the screens takes most of the time.
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+}
+
 compose.resources {
     publicResClass = true
     packageOfResClass = "namecraft.composeapp.generated.resources"

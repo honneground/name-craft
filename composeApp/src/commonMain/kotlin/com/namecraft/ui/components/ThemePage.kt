@@ -87,9 +87,9 @@ class SystemColors(val light: ColorScheme, val dark: ColorScheme)
  * rarely needed and stays folded away.
  */
 @Composable
-internal fun AppearancePage(settings: AppSettings, systemColors: SystemColors?, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+internal fun ThemePage(settings: AppSettings, systemColors: SystemColors?, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val dark = isDarkTheme(settings)
-    CardGroup(SettingsStrings.THEME) { ThemeCards(settings, systemColors, onChange) }
+    CardGroup(SettingsStrings.BRIGHTNESS) { ThemeCards(settings, systemColors, onChange) }
     CardGroup(SettingsStrings.COLORS) { PaletteCards(settings, systemColors, dark, onChange) }
     FineTuning(settings, systemColors != null && settings.useSystemColors, onChange)
 }

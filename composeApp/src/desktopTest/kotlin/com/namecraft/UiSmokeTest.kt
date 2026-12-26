@@ -20,7 +20,8 @@ import com.namecraft.platform.PickedSource
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.RuleKind
 import com.namecraft.state.SidePanel
-import com.namecraft.ui.components.SettingsPage
+import com.namecraft.ui.components.AppearanceTab
+import com.namecraft.ui.components.SettingsTab
 import java.io.File
 import java.nio.file.Files
 import javax.imageio.ImageIO
@@ -67,11 +68,12 @@ class UiSmokeTest {
         height: Int = 780,
         dropping: Boolean = false,
         clicks: List<Offset> = emptyList(),
-        settingsPage: SettingsPage = SettingsPage.APPEARANCE,
+        appearanceTab: AppearanceTab = AppearanceTab.THEME,
+        settingsTab: SettingsTab = SettingsTab.RENAMING,
     ) {
         val density = 1.5f
         val scene = ImageComposeScene((width * density).toInt(), (height * density).toInt(), Density(density)) {
-            App(controller, isDropTargetActive = dropping, initialSettingsPage = settingsPage)
+            App(controller, isDropTargetActive = dropping, initialAppearanceTab = appearanceTab, initialSettingsTab = settingsTab)
         }
         try {
             var time = 0L
@@ -140,26 +142,25 @@ class UiSmokeTest {
         c.loadSample()
         c.updateSimpleConfig { it.copy(find = "IMG_", replace = "Trip_") }
         c.settle()
-        c.openPanel(SidePanel.SETTINGS)
-        for (page in SettingsPage.entries) {
-            for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
-                c.setThemeMode(theme)
-                val name = "settings-${page.name.lowercase()}-${theme.name.lowercase()}"
-                render(name, c, settingsPage = page)
-            }
+        for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
+            c.setThemeMode(theme)
+            c.openPanel(SidePanel.SETTINGS)
+            for (tab in SettingsTab.entries) render("settings-${tab.name.lowercase()}-${theme.name.lowercase()}", c, settingsTab = tab)
+            c.openPanel(SidePanel.APPEARANCE)
+            for (tab in AppearanceTab.entries) render("appearance-${tab.name.lowercase()}-${theme.name.lowercase()}", c, appearanceTab = tab)
         }
-        render("settings-narrow", c, 400, 860)
+        render("appearance-narrow", c, 400, 860)
         // Opens the fine-tuning options and the custom color, then picks another palette.
         c.setThemeMode(ThemeMode.LIGHT)
-        render("settings-custom", c, height = 1000, clicks = listOf(Offset(962f, 672f), Offset(1097f, 577f)))
+        render("appearance-custom", c, height = 1000, clicks = listOf(Offset(962f, 672f), Offset(1097f, 577f)))
         val before = c.state.value.settings.accent
-        render("settings-lagoon", c, clicks = listOf(Offset(962f, 353f)))
+        render("appearance-lagoon", c, clicks = listOf(Offset(962f, 353f)))
         assertTrue(c.state.value.settings.accent != before, "picking a palette does nothing")
-        assertTrue(c.state.value.sidePanel == SidePanel.SETTINGS, "a click inside the sheet closed it")
+        assertTrue(c.state.value.sidePanel == SidePanel.APPEARANCE, "a click inside the sheet closed it")
         // Text that forgets its color turns black, which nobody can read on a dark background.
-        val dark = ImageIO.read(File(output, "settings-appearance-dark.png"))
+        val dark = ImageIO.read(File(output, "appearance-theme-dark.png"))
         val title = (1170..1280).flatMap { x -> (44..76).map { y -> dark.getRGB(x, y) and 0xFF } }
-        assertTrue(title.max() > 180, "the settings title is not visible in the dark theme")
+        assertTrue(title.max() > 180, "the title of the sheet is not visible in the dark theme")
 
         c.openPanel(null)
         c.updateSettings {
@@ -186,13 +187,17 @@ class UiSmokeTest {
         val c = controller("panels")
         c.loadSample()
         c.settle()
-        val history = Offset(1106f, 26f)
+        val history = Offset(1062f, 26f)
+        val palette = Offset(1106f, 26f)
         val gear = Offset(1150f, 26f)
         val besideTheSheet = Offset(300f, 740f)
         render("activity-empty", c, clicks = listOf(history))
         assertTrue(c.state.value.sidePanel == SidePanel.ACTIVITY, "the activity button does nothing")
         render("panel-closed", c, clicks = listOf(besideTheSheet))
         assertTrue(c.state.value.sidePanel == null, "a click beside the sheet does not close it")
+        render("panel-appearance", c, clicks = listOf(palette))
+        assertTrue(c.state.value.sidePanel == SidePanel.APPEARANCE, "the appearance button does nothing")
+        c.openPanel(null)
         render("panel-settings", c, clicks = listOf(gear))
         assertTrue(c.state.value.sidePanel == SidePanel.SETTINGS, "the settings button does nothing")
     }
