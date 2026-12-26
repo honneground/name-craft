@@ -3,16 +3,16 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="400"
-    android:viewportHeight="400">
+    android:viewportWidth="66"
+    android:viewportHeight="66">
     <group
-        android:translateX="-56"
-        android:translateY="-56">
+        android:translateX="-20.4"
+        android:translateY="-17">
         <path
-            android:pathData="M84 96H150L303 301V346H292A43 43 0 0 0 264.3 356.1L150 203V416H84Z"
+            android:pathData="M29 22C36 22 41 24 45 28C49 24 54 22 61 22A6.5 6.5 0 0 1 61 35Q52 35 52 44V56Q52 65 61 65A6.5 6.5 0 0 1 61 78C54 78 49 76 45 72C41 76 36 78 29 78A6.5 6.5 0 0 1 29 65Q38 65 38 56V44Q38 35 29 35A6.5 6.5 0 0 1 29 22Z"
             android:fillColor="#FFFFFFFF" />
         <path
-            android:pathData="M292 96H406A27 27 0 0 1 406 150H379V362H406A27 27 0 0 1 406 416H292A27 27 0 0 1 292 362H319V150H292A27 27 0 0 1 292 96Z"
+            android:pathData="M70 38Q71 36 72 38Q74 47 83 49Q85 50 83 51Q74 53 72 62Q71 64 70 62Q68 53 59 51Q57 50 59 49Q68 47 70 38Z"
             android:fillColor="#FFFFFFFF" />
     </group>
 </vector>
