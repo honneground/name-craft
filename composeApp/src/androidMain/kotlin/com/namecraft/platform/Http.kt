@@ -1,5 +1,7 @@
 package com.namecraft.platform
 
+import android.util.Log
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +20,10 @@ actual suspend fun httpGet(url: String): HttpReply = withContext(Dispatchers.IO)
         val status = connection.responseCode
         val body = if (status == 200) connection.inputStream.use { it.readBytes().decodeToString() } else ""
         HttpReply(status, body)
+    } catch (e: IOException) {
+        // The screen only says that there was no answer.
+        Log.i("NameCraft", "No answer from ${connection.url.host}", e)
+        throw e
     } finally {
         connection.disconnect()
     }

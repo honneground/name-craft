@@ -323,13 +323,18 @@ press("Settings")
 press("General")
 tap(scroll_to("Check now"))
 ANSWERS = ("This is the latest version", "No version has been published yet", "Later", "Too many requests from this network. Try again in an hour.")
-for attempt in range(3):
+for attempt in range(6):
     answer = find(lambda t: t in ANSWERS or t.startswith("No answer") or t.startswith("The answer"), 25)
     text = "nothing" if answer is None else answer.get("text")
     print("Check for updates:", text)
     if text in ANSWERS:
         break
+    # The app's own reason, and whether the device itself gets there at this moment.
+    reachable = shell("nc -w 8 api.github.com 443 < /dev/null > /dev/null 2>&1; echo $?", check=False).strip() == "0"
+    print("The device reaches GitHub:", reachable, adb("logcat", "-d", "-v", "time", "-s", "NameCraft", check=False)[-3000:])
+    time.sleep(8)
     press("Check again")
+    time.sleep(1)
 else:
     fail("the check for updates does not get through")
 snap("updates")
