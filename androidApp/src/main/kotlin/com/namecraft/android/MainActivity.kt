@@ -111,7 +111,9 @@ class MainActivity : ComponentActivity() {
             }
             val isTransferring = state.isExecuting && state.canPause
             LaunchedEffect(isTransferring) { if (isTransferring) askForNotifications() }
-            BackHandler(enabled = state.sidePanel != null) { controller.openPanel(null) }
+            BackHandler(enabled = state.sidePanel != null || state.viewedId != null) {
+                if (state.sidePanel != null) controller.openPanel(null) else controller.view(null)
+            }
             App(
                 controller = controller,
                 dynamicLightColorScheme = dynamicLight,

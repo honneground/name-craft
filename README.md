@@ -6,8 +6,8 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
 
 ![Name Craft renaming photos, with the old and new names side by side](docs/screenshot.png)
 
-- **In the browser**: https://honneground.github.io/name-craft/ (renames files in your own folders in Chrome and Edge on a computer; other browsers get sample files to try it with)
-- **Windows, macOS, Linux and Android**: there is no release yet. Every [CI run](https://github.com/honneground/name-craft/actions/workflows/ci.yml) keeps its unsigned installers and a debug APK for 14 days.
+- **In the browser**: https://honneground.github.io/name-craft/ (renames files in your own folders in Chrome and Edge on a computer; other browsers can only try the sample files under *Settings > General*)
+- **Windows, macOS, Linux and Android**: download it from the [latest release](https://github.com/honneground/name-craft/releases/latest), which also tells which file is the right one and what to do about the warnings at the first start.
 
 ## Features
 
@@ -55,6 +55,8 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
     - A transfer can be paused, and goes on by itself where it stopped: after the app was closed, a crash, a power cut or a restart of the device. In a browser it may first ask for the folder again. Every file is written under a temporary name, compared with its original byte by byte, and only then named; a moved original is deleted last. Within one drive the desktop and Android versions move files directly.
     - On Android it runs in the background, with its progress and a Pause button in a notification. If Android ends the app or the device restarts, it goes on without being opened; only after a *Force stop* it waits for that.
     - On Windows, macOS and Linux: change the modified date (date taken, date in the name, a fixed one, or a shift by hours), read-only, and on Windows the created date and the hidden attribute. Undo brings them back.
+- **Look Inside**
+  - A click on a file shows its picture or its text beside the list, with its size, dates and dimensions. It pushes in from the right and narrows the list; on a phone it covers it. A second click or Escape closes it, a double click edits the new name.
 - **Scope Control**
   - Recursive **Subfolders** scanning with progress reporting and cancellation.
   - **Hidden** file toggle (off by default).
@@ -149,4 +151,8 @@ Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android
 
 ## License
 
-[MIT](LICENSE). [THIRD_PARTY.md](THIRD_PARTY.md) lists the software and the font it contains.
+Copyright (C) 2026 Name Craft Contributors
+
+Name Craft is free software under the [GNU General Public License, version 3](LICENSE). You may use, change and pass it on; whoever passes on a changed version has to do so under the same license and with its source code. It comes without any warranty. Versions up to 0.1.3 were under the MIT License.
+
+[THIRD_PARTY.md](THIRD_PARTY.md) lists the software and the font it contains.

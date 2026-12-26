@@ -221,6 +221,8 @@ jobs:
           cores: 4
           ram-size: 4096M
           disable-animations: true
+          # Some runners send api.github.com to an address only they can use, so ask a public name server.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
           script: python3 .github/scripts/android_flow.py apk/*.apk android-check
       - uses: actions/upload-artifact@v4
         if: always()

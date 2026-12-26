@@ -1,5 +1,6 @@
 package com.namecraft.platform
 
+import androidx.compose.ui.graphics.ImageBitmap
 import com.namecraft.engine.FileChangeOperations
 import com.namecraft.engine.RenameOperations
 import com.namecraft.engine.TransferOperations
@@ -18,7 +19,7 @@ data class PlatformInfo(
     val supportsDragAndDrop: Boolean = false,
     val supportsFilePicking: Boolean = true,
     val isDemoSandbox: Boolean = false,
-    /** False where the system offers no access to folders and only samples can be shown. */
+    /** False where the system offers no access to folders, which leaves the samples in the settings. */
     val canOpenFolders: Boolean = true,
     val restrictionNote: String? = null,
     /** Whether dates and attributes can be changed. */
@@ -61,6 +62,12 @@ interface PlatformFileSystem {
 
     /** What is written inside the file [item]; null when there is nothing or it cannot be read. */
     suspend fun readDetails(item: FileItem): FileDetails? = null
+
+    /**
+     * The first [limit] bytes of the file [item], or all of it when it is shorter. Null when it
+     * cannot be read. Never keeps the file from being renamed meanwhile.
+     */
+    suspend fun readStart(item: FileItem, limit: Int): ByteArray? = null
 
     suspend fun pickDirectory(
         includeSubfolders: Boolean,
@@ -123,6 +130,15 @@ interface PlatformStorage {
 
     fun copyToClipboard(text: String)
 }
+
+/** A picture scaled down for the screen, with the size it has in its file. */
+class Picture(val bitmap: ImageBitmap, val width: Int, val height: Int)
+
+/** Few bytes can hold a picture that would fill the memory. */
+const val MAX_PICTURE_PIXELS = 120_000_000L
+
+/** Upright and not much larger than [maxSide] pixels. Null when this system cannot show it. */
+expect fun decodePicture(bytes: ByteArray, maxSide: Int): Picture?
 
 class HttpReply(val status: Int, val body: String)
 

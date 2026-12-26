@@ -12,6 +12,7 @@ import com.namecraft.model.EditorMode
 import com.namecraft.model.InsertRule
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.TimeSource
+import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
 import com.namecraft.platform.HttpReply
 import com.namecraft.state.RuleKind
@@ -57,6 +58,55 @@ class UiFeaturesTest : UiRenderTest() {
         // From the header: some are checked, so the first click takes all.
         render("list-all", c, clicks = listOf(Offset(373f, 111f)))
         assertTrue(c.state.value.excluded.isEmpty(), "the box above the list does nothing")
+    }
+
+    @Test
+    fun aClickShowsWhatIsInAFile() = runBlocking {
+        val files = File(root, "Trip").apply { mkdirs() }
+        for (name in listOf("exif.jpg", "exif.png")) File(files, name).writeBytes(javaClass.getResourceAsStream("/details/$name")!!.readAllBytes())
+        File(files, "docs").mkdirs()
+        File(files, "photo.png").writeBytes(File("../docs/screenshot.png").readBytes())
+        File(files, "notes.txt").writeText("Things to pack\n\n- Tent\n- Lamp\n".repeat(60))
+        File(files, "song.mp3").writeText("no song")
+        val c = controller("look")
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.loadSource { sub, progress -> DesktopFileSystem().loadDroppedFiles(listOf(files), sub, progress) }
+        c.updateSimpleConfig { it.copy(prefix = "trip_") }
+        c.settle()
+        fun viewed() = c.state.value.viewedId?.let { File(it).name }
+
+        val fourthRow = Offset(600f, 265f)
+        render("look-picture", c, clicks = listOf(fourthRow))
+        assertEquals("photo.png", viewed())
+        render("look-closed", c, clicks = listOf(fourthRow))
+        assertEquals(null, viewed(), "a second click does not close it")
+
+        render("look-text", c, clicks = listOf(Offset(600f, 226f)))
+        assertEquals("notes.txt", viewed())
+        c.viewNext(-1)
+        render("look-exif", c)
+        assertEquals("exif.png", viewed())
+        repeat(9) { c.viewNext(1) }
+        render("look-unknown", c)
+        assertEquals("song.mp3", viewed())
+        render("look-medium", c, 900, 700)
+        render("look-narrow", c, 400, 780)
+
+        // The file keeps being shown under its new name.
+        c.viewNext(-1)
+        render("look-before-rename", c)
+        c.executeRename()
+        c.settle()
+        assertEquals("trip_photo.png", viewed())
+        c.setThemeMode(ThemeMode.DARK)
+        render("look-renamed-dark", c)
+        c.undoLastBatch()
+        c.settle()
+        assertEquals("photo.png", viewed())
+        render("look-narrow-dark", c, 400, 780)
+        c.loadSample()
+        c.settle()
+        assertEquals(null, viewed(), "another folder still shows the old file")
     }
 
     @Test

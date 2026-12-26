@@ -19,6 +19,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.TimeZone
@@ -208,18 +209,24 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
             }
         } else {
             // A stream from the cloud can only be read from its start, which is where most details are.
-            val start = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { stream ->
-                val out = ByteArrayOutputStream()
-                val buffer = ByteArray(64 * 1024)
-                while (out.size() < 1024 * 1024) {
-                    val count = stream.read(buffer)
-                    if (count < 0) break
-                    out.write(buffer, 0, count)
-                }
-                out.toByteArray()
-            }
+            val start = ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readStart(1024 * 1024) }
             DetailsReader.read(MemoryByteSource(start), ::utcOffsetMillis)
         }
+    }
+
+    override suspend fun readStart(item: FileItem, limit: Int): ByteArray? = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(Uri.parse(item.platformRef))?.use { it.readStart(limit) }
+    }
+
+    private fun InputStream.readStart(limit: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (out.size() < limit) {
+            val count = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (count < 0) break
+            out.write(buffer, 0, count)
+        }
+        return out.toByteArray()
     }
 
     private var pendingTree: CompletableDeferred<Uri?>? = null

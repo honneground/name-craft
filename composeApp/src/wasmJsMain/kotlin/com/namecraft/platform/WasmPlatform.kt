@@ -69,10 +69,6 @@ class WasmFileSystem : PlatformFileSystem {
     private val nodes = LinkedHashMap<String, FileItem>()
     private val localFolders = LocalFolders()
 
-    init {
-        seedDemoWorkspace()
-    }
-
     override val info = PlatformInfo(
         kind = PlatformKind.WEB,
         name = "Web (Kotlin/Wasm)",
@@ -100,6 +96,9 @@ class WasmFileSystem : PlatformFileSystem {
         if (localFolders.owns(item.platformRef)) localFolders.readDetails(item)
         else FileDetails(takenAt = item.exifDate, width = item.imageWidth, height = item.imageHeight)
 
+    override suspend fun readStart(item: FileItem, limit: Int): ByteArray? =
+        if (localFolders.owns(item.platformRef)) localFolders.readStart(item, limit) else null
+
     override suspend fun pickDirectory(
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
@@ -108,7 +107,7 @@ class WasmFileSystem : PlatformFileSystem {
     override suspend fun pickFiles(
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
-    ): PickedSource = resetDemo(includeSubfolders)
+    ): PickedSource? = null
 
     override suspend fun scanRoot(
         rootRef: String,
@@ -129,16 +128,14 @@ class WasmFileSystem : PlatformFileSystem {
         onProgress: (scannedCount: Int) -> Unit,
     ): PickedSource? = null
 
-    override suspend fun resetDemo(): PickedSource = resetDemo(includeSubfolders = false)
-
-    private fun resetDemo(includeSubfolders: Boolean): PickedSource {
+    override suspend fun resetDemo(): PickedSource {
         seedDemoWorkspace()
         return PickedSource(
             rootRef = SAMPLE_ROOT,
             label = "Sample Workspace",
             canTransfer = false,
             items = nodes.values
-                .filter { includeSubfolders || it.depth == 0 }
+                .filter { it.depth == 0 }
                 .sortedWith(NaturalOrder.fileItems),
             note = if (localFolders.isSupported) "These are sample files. Open a folder to rename your own."
             else "These are sample files. To rename your own, use Chrome or Edge on a computer, or install the app.",

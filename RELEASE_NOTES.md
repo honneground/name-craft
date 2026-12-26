@@ -1,6 +1,6 @@
 An early version of Name Craft, which renames many files at once. New names appear in a preview first, nothing is ever overwritten, and Undo brings the old names back.
 
-## New since 0.1.0
+## What's new
 
 - **Check for updates** under *Settings > General*, only when you ask or, if you switch it on, once a day.
 - **Copy or move** files to another folder under their new names, on every platform. Switch it on under *Settings > Advanced*.
@@ -8,6 +8,7 @@ An early version of Name Craft, which renames many files at once. New names appe
 - **Android works in the background**, with the progress in a notification.
 - Leave out, rename or reorder single items, paste a list of names, and use more details in name templates.
 - On Windows, macOS and Linux: change dates and attributes.
+- **Look inside**: click a file to see the picture or the text in it, right beside the list.
 - The appearance has its own panel, apart from the settings.
 
 ## Which file?
@@ -42,4 +43,4 @@ The Windows and Mac programs are not signed by a registered developer, so both s
 - After *Force stop* in the Android settings, or on phones that treat every swiped-away app like that, a transfer goes on when you open the app again.
 - There is no version for Macs with Intel processors, and none for iPhone and iPad.
 
-[Licenses of the software used](https://github.com/honneground/name-craft/blob/main/THIRD_PARTY.md)
+Name Craft is free software under the [GNU General Public License, version 3](https://github.com/honneground/name-craft/blob/main/LICENSE). The source code of this version is attached below. [Licenses of the software it contains](https://github.com/honneground/name-craft/blob/main/THIRD_PARTY.md)

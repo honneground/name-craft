@@ -160,6 +160,21 @@ if find(lambda t: "IMG_1" in t) is None:
     fail("the files are not listed")
 snap("opened")
 
+# A click shows what is in a file, and the back key closes that again.
+press("photo.jpg")
+if find(lambda t: t == "Picture: photo.jpg", 15) is None or find(lambda t: t == "640 × 360", 5) is None:
+    fail("the picture does not show")
+snap("picture")
+press("Previous item")
+# The file holds its own name, so it is on the screen as the title and as the text.
+if len([n for n in nodes() if (n.get("text") or "").strip() == "notes.txt"]) < 2 or find(lambda t: t.startswith("This "), 1) is not None:
+    fail("the text does not show")
+snap("text")
+shell("input keyevent KEYCODE_BACK")
+time.sleep(1)
+if find(lambda t: t == "Previous item", 2) is not None:
+    fail("the back key does not close the viewer")
+
 press("Rules")
 fields = [n for n in nodes() if n.get("class") == "android.widget.EditText"]
 if len(fields) < 4:
@@ -323,6 +338,7 @@ press("Settings")
 press("General")
 tap(scroll_to("Check now"))
 ANSWERS = ("This is the latest version", "No version has been published yet", "Later", "Too many requests from this network. Try again in an hour.")
+reached = False
 for attempt in range(6):
     answer = find(lambda t: t in ANSWERS or t.startswith("No answer") or t.startswith("The answer"), 25)
     text = "nothing" if answer is None else answer.get("text")
@@ -331,12 +347,16 @@ for attempt in range(6):
         break
     # The app's own reason, and whether the device itself gets there at this moment.
     reachable = shell("nc -w 8 api.github.com 443 < /dev/null > /dev/null 2>&1; echo $?", check=False).strip() == "0"
+    reached = reached or reachable
     print("The device reaches GitHub:", reachable, adb("logcat", "-d", "-v", "time", "-s", "NameCraft", check=False)[-3000:])
     time.sleep(8)
     press("Check again")
     time.sleep(1)
 else:
-    fail("the check for updates does not get through")
+    if reached:
+        fail("the check for updates does not get through")
+    # Nothing on this device gets there, so it says nothing about the app.
+    print("::warning::GitHub cannot be reached from this emulator, so the check for updates was not tested")
 snap("updates")
 if text == "Later":
     tap(answer)

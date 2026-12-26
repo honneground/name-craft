@@ -1,5 +1,15 @@
 package com.namecraft.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +62,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.VerticalAlignTop
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -59,6 +70,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +94,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
@@ -93,11 +107,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.SizeFormatter
 import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.LocalAppStrings
+import com.namecraft.i18n.ViewerStrings
 import com.namecraft.model.AppSettings
 import com.namecraft.model.ChangeHighlight
 import com.namecraft.model.DiffSegment
@@ -116,6 +132,9 @@ import com.namecraft.ui.theme.DiffColors
 import com.namecraft.ui.theme.LocalDiffColors
 import com.namecraft.ui.theme.LocalUi
 import com.namecraft.ui.theme.kindColors
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private val SizeColumn = 76.dp
 private val DateColumn = 122.dp
@@ -123,6 +142,8 @@ private val ColumnGap = 16.dp
 private val IconGap = 11.dp
 private val HandleWidth = 20.dp
 private val MenuWidth = 28.dp
+
+private val DoubleClick = 350.milliseconds
 
 /** Rows are set apart by the window showing through, not by lines. */
 internal val RowGap = 2.dp
@@ -137,27 +158,27 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
     BoxWithConstraints(modifier) {
         val isWide = maxWidth >= 540.dp
         val singleRow = maxWidth >= 800.dp
-        val columns = VisibleColumns(
-            size = state.settings.showSize && maxWidth >= 640.dp,
-            modified = state.settings.showModified && maxWidth >= 740.dp,
-        )
         Column(Modifier.fillMaxSize()) {
             if (hasSource) Toolbar(state, controller, isWide, singleRow) { pastingNames = true }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(bottom = if (hasActions) 0.dp else ui.edge)
-                    .clip(ui.shapes.panel),
-                verticalArrangement = Arrangement.spacedBy(RowGap),
-            ) {
-                if (!hasSource) {
-                    Blank { if (!state.isScanning) StartScreen(state, controller) }
-                } else if (state.visiblePreviewItems.isEmpty()) {
-                    Blank { if (!state.isScanning && !state.isPreviewStale) NothingToShow(state) }
-                } else {
-                    if (isWide) ColumnHeader(state, controller, columns)
-                    PreviewList(state, controller, columns, isWide) { editing = it }
+            WithViewer(state, controller, Modifier.weight(1f).padding(bottom = if (hasActions) 0.dp else ui.edge), { editing = it }) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    // The viewer takes its room from here, so the columns go by what is left.
+                    val isListWide = maxWidth >= 460.dp
+                    val columns = VisibleColumns(
+                        size = state.settings.showSize && maxWidth >= 640.dp,
+                        modified = state.settings.showModified && maxWidth >= 740.dp,
+                        isRoomy = maxWidth >= 640.dp,
+                    )
+                    Column(Modifier.fillMaxSize().clip(ui.shapes.panel), verticalArrangement = Arrangement.spacedBy(RowGap)) {
+                        if (!hasSource) {
+                            Blank { if (!state.isScanning) StartScreen(state, controller) }
+                        } else if (state.visiblePreviewItems.isEmpty()) {
+                            Blank { if (!state.isScanning && !state.isPreviewStale) NothingToShow(state) }
+                        } else {
+                            if (isListWide) ColumnHeader(state, controller, columns)
+                            PreviewList(state, controller, columns, isListWide) { editing = it }
+                        }
+                    }
                 }
             }
             Progress(state, controller)
@@ -186,6 +207,59 @@ fun PreviewPane(state: NameCraftUiState, controller: NameCraftController, modifi
             onDismiss = { pastingNames = false },
         )
     }
+}
+
+/**
+ * The [list], and what is in the item the user clicked. That pushes in from the right and narrows
+ * the list, so both can be used together. A phone has no room for two, so there it covers the list.
+ */
+@Composable
+private fun WithViewer(
+    state: NameCraftUiState,
+    controller: NameCraftController,
+    modifier: Modifier,
+    onEdit: (PreviewItem) -> Unit,
+    list: @Composable () -> Unit,
+) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    val found = remember(state.viewedId, state.allItems) { state.viewedId?.let { id -> state.allItems.find { it.id == id } } }
+    // What was open last stays drawn while it slides out, and while a batch gives it a new name.
+    var last by remember { mutableStateOf(found) }
+    SideEffect { if (found != null) last = found }
+    val isOpen = found != null || (last != null && state.viewedId != null && (state.isExecuting || state.isScanning))
+    val isBeside = maxWidth >= 500.dp
+    val width = if (isBeside) (maxWidth * 0.4f).coerceIn(240.dp, 400.dp) else maxWidth
+
+    val viewer: @Composable () -> Unit = {
+        (found ?: last)?.let { item ->
+            val entry = remember(item.id, state.previewItems) { state.previewItems.find { it.item.id == item.id } }
+            FileViewer(
+                item = item,
+                newName = entry?.takeIf { it.isChanged }?.newName,
+                settings = state.settings,
+                look = { controller.fileSystem.look(it) },
+                onStep = controller::viewNext,
+                onEdit = { entry?.let(onEdit) },
+                onClose = { controller.view(null) },
+                modifier = Modifier.width(width).fillMaxHeight(),
+            )
+        }
+    }
+    val push = spring<IntSize>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxHeight()) { list() }
+        AnimatedVisibility(
+            visible = isOpen && isBeside,
+            enter = expandHorizontally(push, expandFrom = Alignment.Start) + fadeIn(),
+            exit = shrinkHorizontally(push, shrinkTowards = Alignment.Start) + fadeOut(),
+        ) {
+            Box(Modifier.padding(start = LocalUi.current.gap)) { viewer() }
+        }
+    }
+    AnimatedVisibility(
+        visible = isOpen && !isBeside,
+        enter = slideInHorizontally(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it },
+        exit = slideOutHorizontally(tween(180)) { it },
+    ) { viewer() }
 }
 
 @Composable
@@ -299,7 +373,7 @@ private fun Toolbar(
     }
 }
 
-internal data class VisibleColumns(val size: Boolean, val modified: Boolean)
+internal data class VisibleColumns(val size: Boolean, val modified: Boolean, val isRoomy: Boolean = true)
 
 @Composable
 private fun ColumnHeader(state: NameCraftUiState, controller: NameCraftController, columns: VisibleColumns) {
@@ -392,6 +466,9 @@ private fun IncludeMark(state: ToggleableState, label: String, onToggle: () -> U
 
 /** What can be done with a row. The example on the appearance sheet has none of it. */
 internal class RowActions(
+    val view: () -> Unit,
+    /** Whether the viewer shows this item. */
+    val isViewed: Boolean,
     val setIncluded: (Boolean) -> Unit,
     val edit: () -> Unit,
     val useRules: () -> Unit,
@@ -414,6 +491,7 @@ private fun RowMenu(entry: PreviewItem, actions: RowActions, visible: Boolean) {
                 open = false
                 action()
             }
+            item(ViewerStrings.VIEW, Icons.Rounded.Visibility, actions.view)
             item(BatchStrings.EDIT_NAME, Icons.Rounded.Edit, actions.edit)
             if (entry.isManual) item(BatchStrings.USE_RULES, Icons.Rounded.RestartAlt, actions.useRules)
             item(BatchStrings.TO_TOP, Icons.Rounded.VerticalAlignTop, actions.toTop)
@@ -435,6 +513,16 @@ private fun PreviewList(
     val items = state.visiblePreviewItems
     val drag = rememberRowDrag(listState, controller::moveItem)
     val alwaysShowMenu = !isWide || state.platformInfo.kind == PlatformKind.ANDROID
+    LaunchedEffect(state.viewedId) {
+        val index = items.indexOfFirst { it.item.id == state.viewedId }
+        val shown = listState.layoutInfo
+        // Only the buttons of the viewer get to rows that are out of sight.
+        if (index >= 0 && shown.visibleItemsInfo.none { it.index == index && it.offset >= 0 && it.offset + it.size <= shown.viewportEndOffset }) {
+            listState.animateScrollToItem(index, -shown.viewportEndOffset / 3)
+        }
+    }
+    // The first click shows the item without waiting for a second one, which then edits the name.
+    var lastClick by remember { mutableStateOf<Pair<String, TimeMark>?>(null) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -448,6 +536,18 @@ private fun PreviewList(
                     isLast = index == items.lastIndex,
                     isDragged = drag.id == id,
                     actions = RowActions(
+                        view = {
+                            val before = lastClick
+                            if (before != null && before.first == id && before.second.elapsedNow() < DoubleClick) {
+                                lastClick = null
+                                controller.view(id)
+                                onEdit(entry)
+                            } else {
+                                lastClick = id to TimeSource.Monotonic.markNow()
+                                controller.view(id.takeIf { it != state.viewedId })
+                            }
+                        },
+                        isViewed = state.viewedId == id,
                         setIncluded = { controller.setIncluded(id, it) },
                         edit = { onEdit(entry) },
                         useRules = { controller.setManualName(id, null) },
@@ -482,12 +582,15 @@ internal fun PreviewRow(
     val joint = if (settings.showGridLines) ui.shapes.inner else RoundedCornerShape(0.dp)
     val shape = if (isLast) joint.copy(bottomStart = ui.shapes.panel.bottomStart, bottomEnd = ui.shapes.panel.bottomEnd) else joint
     val colors = MaterialTheme.colorScheme
+    // Where there is little room, long names wrap, so that their end stays readable.
+    val lines = if (isWide && columns.isRoomy) 1 else 4
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
-    val edit by rememberUpdatedState(actions?.edit ?: {})
+    val view by rememberUpdatedState(actions?.view ?: {})
     val faded = if (entry.isExcluded) Modifier.alpha(0.45f) else Modifier
     val background = when {
         isDragged -> colors.primaryContainer
+        actions?.isViewed == true -> colors.secondaryContainer
         entry.hasBlockingIssue -> colors.errorContainer.copy(alpha = 0.55f).compositeOver(colors.surfaceBright)
         settings.stripedRows && isOdd -> colors.surfaceContainerLow
         hovered -> lerp(colors.surfaceBright, colors.primaryContainer, 0.45f)
@@ -499,7 +602,15 @@ internal fun PreviewRow(
             .clip(shape)
             .background(background)
             .hoverable(interactions)
-            .then(if (actions == null) Modifier else Modifier.pointerInput(entry.item.id) { detectTapGestures(onDoubleTap = { edit() }) })
+            .then(
+                if (actions == null) Modifier
+                else Modifier.pointerInput(entry.item.id) { detectTapGestures(onTap = { view() }) }.semantics {
+                    onClick(ViewerStrings.VIEW) {
+                        view()
+                        true
+                    }
+                },
+            )
             .padding(horizontal = ui.inset, vertical = ui.rowPadding),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -533,12 +644,12 @@ internal fun PreviewRow(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Name(entry.oldDiff, settings, entry.isChanged && !isWide, isWide)
-                    if (!isWide && entry.isChanged) NewName(entry, settings, isWide = false)
+                    Name(entry.oldDiff, settings, entry.isChanged && !isWide, lines)
+                    if (!isWide && entry.isChanged) NewName(entry, settings, lines)
                 }
             }
             if (isWide) {
-                Box(Modifier.weight(1f)) { if (entry.isChanged) NewName(entry, settings, isWide = true) }
+                Box(Modifier.weight(1f)) { if (entry.isChanged) NewName(entry, settings, lines) }
             }
             if (columns.size) {
                 val size = if (entry.item.isDirectory) "" else SizeFormatter.format(entry.item.sizeBytes, settings.sizeFormat)
@@ -577,16 +688,16 @@ private fun describe(change: StateChange, settings: AppSettings): String = listO
 ).joinToString(", ")
 
 @Composable
-private fun ItemIcon(item: FileItem) {
+internal fun ItemIcon(item: FileItem, size: Dp = LocalUi.current.tile) {
     val ui = LocalUi.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val kind = remember(item.name, item.isDirectory) { FileKind.of(item) }
     val (background, foreground) = remember(kind, dark) { kindColors(kind.hue, dark) }
     Box(
-        modifier = Modifier.size(ui.tile).background(background, ui.shapes.tile(ui.tile)),
+        modifier = Modifier.size(size).background(background, ui.shapes.tile(size)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(kind.icon, null, Modifier.size(ui.tile * 0.62f), tint = foreground)
+        Icon(kind.icon, null, Modifier.size(size * 0.62f), tint = foreground)
     }
 }
 
@@ -601,16 +712,16 @@ private fun Detail(text: String, width: Dp, align: TextAlign) = Text(
 )
 
 @Composable
-private fun NewName(entry: PreviewItem, settings: AppSettings, isWide: Boolean) = Row(
+private fun NewName(entry: PreviewItem, settings: AppSettings, lines: Int) = Row(
     horizontalArrangement = Arrangement.spacedBy(6.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Box(Modifier.weight(1f, fill = false)) { Name(entry.newDiff, settings, isSecondary = false, isWide) }
+    Box(Modifier.weight(1f, fill = false)) { Name(entry.newDiff, settings, isSecondary = false, lines) }
     if (entry.isManual) Icon(Icons.Rounded.Edit, BatchStrings.EDITED, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
-private fun Name(segments: List<DiffSegment>, settings: AppSettings, isSecondary: Boolean, isWide: Boolean) {
+private fun Name(segments: List<DiffSegment>, settings: AppSettings, isSecondary: Boolean, lines: Int) {
     val diff = LocalDiffColors.current
     val filled = settings.changeHighlight == ChangeHighlight.FILLED
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -629,8 +740,7 @@ private fun Name(segments: List<DiffSegment>, settings: AppSettings, isSecondary
         },
         style = MaterialTheme.typography.bodyMedium.copy(fontFamily = LocalUi.current.nameFont),
         color = if (isSecondary) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-        // Narrow screens wrap, so the end of a long name stays readable.
-        maxLines = if (isWide) 1 else 4,
+        maxLines = lines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { layout = it },
     )
@@ -838,6 +948,10 @@ private fun Status(state: NameCraftUiState, controller: NameCraftController, mod
 @Composable
 private fun StartScreen(state: NameCraftUiState, controller: NameCraftController) {
     val s = LocalAppStrings.current
+    if (!state.platformInfo.canOpenFolders) {
+        Message(Icons.Rounded.FolderOpen, BatchStrings.NO_FOLDERS, BatchStrings.NO_FOLDERS_HINT)
+        return
+    }
     Message(Icons.Rounded.FolderOpen, s.previewEmptyTitle, s.previewEmptySubtitle) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
             AppButton(s.openFolder, controller::openFolder, kind = ButtonKind.PRIMARY, icon = Icons.Rounded.FolderOpen, large = true)

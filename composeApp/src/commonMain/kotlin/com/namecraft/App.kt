@@ -23,7 +23,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Preview
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
@@ -115,7 +114,7 @@ fun App(
     val hasTransfer = state.unfinished != null || (state.isExecuting && state.canPause)
     LaunchedEffect(hasTransfer) { if (hasTransfer) compactTab = 1 }
     // Whoever opens a folder wants to see what is in it.
-    LaunchedEffect(state.rootRef) { if (state.rootRef != null && !state.platformInfo.isDemoSandbox) compactTab = 1 }
+    LaunchedEffect(state.rootRef) { if (state.rootRef != null) compactTab = 1 }
 
     val systemColors = remember(dynamicLightColorScheme, dynamicDarkColorScheme) {
         if (dynamicLightColorScheme == null || dynamicDarkColorScheme == null) null
@@ -190,6 +189,12 @@ fun App(
                             updateStatus = updates.status,
                             onCheckForUpdates = controller.updates::check,
                             onShowUpdate = controller.updates::show,
+                            onOpenSamples = if (!state.platformInfo.isDemoSandbox) null else {
+                                {
+                                    controller.openSamples()
+                                    controller.openPanel(null)
+                                }
+                            },
                             initialTab = initialSettingsTab,
                         )
                         SidePanel.ACTIVITY -> ActivityPanel(
@@ -232,7 +237,6 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
     val ui = LocalUi.current
     val colors = MaterialTheme.colorScheme
     val canLoad = !state.isExecuting
-    val isSandbox = state.platformInfo.isDemoSandbox
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = ui.inset, end = ui.edge, top = ui.gap, bottom = ui.gap),
         verticalAlignment = Alignment.CenterVertically,
@@ -253,13 +257,7 @@ private fun TopBar(state: NameCraftUiState, controller: NameCraftController, isW
             overflow = TextOverflow.Ellipsis,
         )
         when {
-            isSandbox && state.platformInfo.canOpenFolders -> {
-                IconAction(Icons.Rounded.RestartAlt, s.resetSample, controller::resetDemo, enabled = canLoad)
-                if (isWide) AppButton(s.openFolder, controller::openFolder, icon = Icons.Rounded.FolderOpen, enabled = canLoad)
-                else IconAction(Icons.Rounded.FolderOpen, s.openFolder, controller::openFolder, enabled = canLoad)
-            }
-            isSandbox && isWide -> AppButton(s.resetSample, controller::resetDemo, icon = Icons.Rounded.RestartAlt, enabled = canLoad)
-            isSandbox -> IconAction(Icons.Rounded.RestartAlt, s.resetSample, controller::resetDemo, enabled = canLoad)
+            !state.platformInfo.canOpenFolders -> {}
             isWide -> {
                 AppButton(s.openFolder, controller::openFolder, icon = Icons.Rounded.FolderOpen, enabled = canLoad)
                 if (state.platformInfo.supportsFilePicking) AppButton(s.addFiles, controller::addFiles, enabled = canLoad)

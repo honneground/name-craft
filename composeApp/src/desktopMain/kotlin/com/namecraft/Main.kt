@@ -105,6 +105,12 @@ fun main() = application {
         state = windowState,
         icon = icon,
         alwaysOnTop = uiState.settings.alwaysOnTop,
+        // Comes after dialogs, menus and fields, which have their own use for Escape.
+        onKeyEvent = { event ->
+            val closes = event.type == KeyEventType.KeyDown && event.key == Key.Escape && uiState.viewedId != null
+            if (closes) controller.view(null)
+            closes
+        },
         onPreviewKeyEvent = { event ->
             val ctrl = event.isCtrlPressed || event.isMetaPressed
             when {

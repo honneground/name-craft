@@ -204,12 +204,19 @@ internal class LocalFolders : RenameOperations {
         val file = jsFile(folder, item.name).await<JsAny>()
         val source = object : ByteSource {
             override val size = item.sizeBytes
-            override suspend fun read(offset: Long, length: Int): ByteArray {
-                val text = jsRead(file, offset.toDouble(), length).await<JsString>().toString()
-                return ByteArray(text.length) { text[it].code.toByte() }
-            }
+            override suspend fun read(offset: Long, length: Int) = readBytes(file, offset, length)
         }
         return DetailsReader.read(source, ::utcOffsetMillis)
+    }
+
+    suspend fun readStart(item: FileItem, limit: Int): ByteArray? {
+        val folder = folders[item.parentRef] ?: return null
+        return readBytes(jsFile(folder, item.name).await<JsAny>(), 0, limit)
+    }
+
+    private suspend fun readBytes(file: JsAny, offset: Long, length: Int): ByteArray {
+        val text = jsRead(file, offset.toDouble(), length).await<JsString>().toString()
+        return ByteArray(text.length) { text[it].code.toByte() }
     }
 
     override suspend fun rename(itemRef: String, newName: String): Result<String> = try {

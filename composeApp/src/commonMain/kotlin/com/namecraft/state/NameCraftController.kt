@@ -166,6 +166,8 @@ data class NameCraftUiState(
     val undoStack: List<UndoBatch> = emptyList(),
     val activityLog: List<ActivityLogEntry> = emptyList(),
     val sidePanel: SidePanel? = null,
+    /** The item the user looks into, beside the list. */
+    val viewedId: String? = null,
     /** True while the user is asked whether to go ahead with the rename. */
     val isConfirmingRename: Boolean = false,
     val statusBanner: String? = null,
@@ -294,7 +296,6 @@ class NameCraftController(
     init {
         loadPersistedState()
         if (fileSystem.info.isDemoSandbox) {
-            loadDemoWorkspace()
             scope.launch { withContext(Dispatchers.Default) { lookForTransfer() } }
         } else {
             scope.launch {
@@ -386,6 +387,18 @@ class NameCraftController(
     fun resetAppearance() = updateSettings { it.withLookOf(defaultSettings) }
 
     fun openPanel(panel: SidePanel?) = _state.update { it.copy(sidePanel = panel) }
+
+    /** Shows what is in the item [id], or nothing any more. */
+    fun view(id: String?) = _state.update { it.copy(viewedId = id) }
+
+    /** Goes on to the item [step] rows further down the list. */
+    fun viewNext(step: Int) = _state.update { state ->
+        val items = state.visiblePreviewItems
+        val index = items.indexOfFirst { it.item.id == state.viewedId }
+        // One that a filter has hidden meanwhile has no neighbors, so start over.
+        val next = if (index < 0) 0 else (index + step).coerceIn(items.indices)
+        state.copy(viewedId = items.getOrNull(next)?.item?.id ?: state.viewedId)
+    }
 
     /** For buttons and shortcuts that open a panel and close it again. */
     fun togglePanel(panel: SidePanel) = _state.update { it.copy(sidePanel = panel.takeIf { _ -> it.sidePanel != panel }) }
@@ -562,20 +575,17 @@ class NameCraftController(
 
     private fun currentStrings() = EnglishStrings
 
-    private fun loadDemoWorkspace() {
-        launchScan("Failed to load the sample") {
-            val picked = fileSystem.resetDemo() ?: return@launchScan null
-            picked.copy(items = fileSystem.scanRoot(picked.rootRef, _state.value.includeSubfolders) {})
-        }
-    }
-
-    fun resetDemo() {
+    /** Opens the samples, or starts them over. */
+    fun openSamples() {
         if (!fileSystem.info.isDemoSandbox || _state.value.isExecuting) return
         // The samples start over; what was renamed elsewhere can still be undone.
         _state.update { state ->
             state.copy(undoStack = state.undoStack.filterNot { batch -> batch.mappings.any { it.oldRef.startsWith("$SAMPLE_ROOT/") } })
         }
-        loadDemoWorkspace()
+        launchScan("Failed to load the samples") {
+            val picked = fileSystem.resetDemo() ?: return@launchScan null
+            picked.copy(items = fileSystem.scanRoot(picked.rootRef, _state.value.includeSubfolders) {})
+        }
     }
 
     fun openFolder() = launchScan("Failed to scan folder") { onProgress ->
@@ -624,7 +634,7 @@ class NameCraftController(
         subfoldersBeforeRescan = null
         // The same folder again, only with or without its subfolders, keeps what was done to its items.
         val isSame = source.rootRef == _state.value.rootRef && source.selectionRefs == _state.value.selectionRefs
-        if (!isSame) _state.update { it.copy(excluded = emptySet(), manualNames = emptyMap(), manualOrder = null) }
+        if (!isSame) _state.update { it.copy(excluded = emptySet(), manualNames = emptyMap(), manualOrder = null, viewedId = null) }
         val items = source.items.arranged()
         _state.update {
             it.copy(
@@ -1009,6 +1019,7 @@ class NameCraftController(
         selectionRefs = selectionRefs?.let { RefRemapper.forward(it, batch.mappings) },
         excluded = RefRemapper.forward(excluded.toList(), batch.mappings).toSet(),
         manualOrder = manualOrder?.let { RefRemapper.forward(it, batch.mappings) },
+        viewedId = viewedId?.let { RefRemapper.forward(listOf(it), batch.mappings).firstOrNull() },
     )
 
     private fun NameCraftUiState.withUndone(batch: UndoBatch, remaining: UndoBatch?): NameCraftUiState {
@@ -1021,6 +1032,7 @@ class NameCraftController(
             selectionRefs = selectionRefs?.let(::restored),
             excluded = restored(excluded.toList()).toSet(),
             manualOrder = manualOrder?.let(::restored),
+            viewedId = viewedId?.let { restored(listOf(it)).firstOrNull() },
             rulesApplied = false,
         )
     }

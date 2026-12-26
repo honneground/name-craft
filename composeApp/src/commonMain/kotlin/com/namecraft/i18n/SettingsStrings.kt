@@ -14,6 +14,10 @@ object SettingsStrings {
     const val FILE_CHANGES_HINT = "Modified date, read-only and the like. Can be undone."
     const val ABOUT = "About"
     const val VERSION = "Version"
+    const val LICENSE = "Free software"
+    const val LICENSE_HINT = "GNU GPL version 3, without any warranty"
+    const val SOURCE = "Source code"
+    const val SOURCE_URL = "https://github.com/honneground/name-craft"
     const val UPDATES = "Updates"
     const val UPDATES_HINT = "Asks GitHub for the latest version"
     const val UPDATES_HINT_WEB = "Asks this website for the latest version"
@@ -94,6 +98,11 @@ object SettingsStrings {
     const val RESULT_HINT = "Problems are always reported"
     const val UNDO_LIMIT = "Undo history"
     const val UNDO_LIMIT_HINT = "How many renames can be undone"
+
+    const val SAMPLES = "Try it out"
+    const val SAMPLES_TITLE = "Sample files"
+    const val SAMPLES_HINT = "Made-up names to test the rules on"
+    const val SAMPLES_OPEN = "Open"
 
     const val REOPEN = "Open the last folder at startup"
     const val RESTORE_RULES = "Keep my rules between sessions"

@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import com.namecraft.APP_VERSION
 import com.namecraft.engine.UpdateStatus
 import com.namecraft.i18n.LocalAppStrings
@@ -41,6 +42,8 @@ fun SettingsPanel(
     updateStatus: UpdateStatus,
     onCheckForUpdates: () -> Unit,
     onShowUpdate: () -> Unit,
+    /** Null where there are none. */
+    onOpenSamples: (() -> Unit)?,
     modifier: Modifier = Modifier,
     initialTab: SettingsTab = SettingsTab.RENAMING,
 ) {
@@ -49,7 +52,7 @@ fun SettingsPanel(
         when (tab) {
             SettingsTab.RENAMING -> RenamingPage(settings, onChange)
             SettingsTab.ORDER -> OrderPage(settings, onChange)
-            SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset) {
+            SettingsTab.GENERAL -> GeneralPage(settings, platform, onChange, onReset, onOpenSamples) {
                 UpdateSegment(updateStatus, platform.kind == PlatformKind.WEB, onCheckForUpdates, onShowUpdate)
             }
             SettingsTab.ADVANCED -> AdvancedPage(settings, platform, onChange)
@@ -133,6 +136,7 @@ private fun GeneralPage(
     platform: PlatformInfo,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     onReset: () -> Unit,
+    onOpenSamples: (() -> Unit)?,
     updates: @Composable () -> Unit,
 ) {
     SettingsGroup(SettingsStrings.STARTUP) {
@@ -155,9 +159,22 @@ private fun GeneralPage(
             Text(SettingsStrings.VERSION, style = MaterialTheme.typography.bodyMedium)
             Text(APP_VERSION, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        val browser = LocalUriHandler.current
+        Segment(Modifier) {
+            SettingLabel(SettingsStrings.LICENSE, SettingsStrings.LICENSE_HINT, Modifier.weight(1f))
+            AppButton(SettingsStrings.SOURCE, { runCatching { browser.openUri(SettingsStrings.SOURCE_URL) } })
+        }
         updates()
         SwitchSetting(SettingsStrings.UPDATES_AT_START, SettingsStrings.UPDATES_AT_START_HINT, settings.checkForUpdates) { v ->
             onChange { it.copy(checkForUpdates = v) }
+        }
+    }
+    if (onOpenSamples != null) {
+        SettingsGroup(SettingsStrings.SAMPLES) {
+            Segment(Modifier) {
+                SettingLabel(SettingsStrings.SAMPLES_TITLE, SettingsStrings.SAMPLES_HINT, Modifier.weight(1f))
+                AppButton(SettingsStrings.SAMPLES_OPEN, onOpenSamples)
+            }
         }
     }
     RestoreDefaults(SettingsStrings.RESET_TITLE, SettingsStrings.RESET_BODY, onReset)

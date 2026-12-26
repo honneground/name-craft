@@ -110,6 +110,14 @@ class DesktopFileSystem : PlatformFileSystem {
         RandomAccessFile(item.platformRef, "r").use { DetailsReader.read(PathByteSource(it), ::utcOffsetMillis) }
     }
 
+    override suspend fun readStart(item: FileItem, limit: Int): ByteArray? = withContext(Dispatchers.IO) {
+        val path = Paths.get(item.platformRef)
+        // Reading from a pipe or a device could wait forever.
+        if (!Files.isRegularFile(path)) return@withContext null
+        // Unlike a RandomAccessFile, this lets Windows rename the file while it is being read.
+        Files.newInputStream(path).use { it.readNBytes(limit) }
+    }
+
     override suspend fun pickDirectory(
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
