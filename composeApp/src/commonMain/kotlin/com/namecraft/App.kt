@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.namecraft.engine.UpdateStatus
@@ -162,7 +163,10 @@ fun App(
         NameCraftTheme(state.settings, dynamicLightColorScheme, dynamicDarkColorScheme) {
             val colors = MaterialTheme.colorScheme
             BoxWithConstraints(
-                Modifier.fillMaxSize().background(colors.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing),
+                Modifier.fillMaxSize().background(colors.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing)
+                    // Old versions of Android pass a lost focus on to the first thing that takes it. That
+                    // must not be a text field, which would bring up the keyboard.
+                    .focusTarget(),
             ) {
                 val isWide = maxWidth >= 760.dp
                 Column(Modifier.fillMaxSize()) {

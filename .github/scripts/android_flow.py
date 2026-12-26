@@ -159,6 +159,8 @@ choose("NcTest")
 if find(lambda t: "IMG_1" in t) is None:
     fail("the files are not listed")
 snap("opened")
+if "mInputShown=true" in shell("dumpsys input_method", check=False):
+    fail("the keyboard came up by itself")
 
 # A click shows what is in a file, and the back key closes that again.
 press("photo.jpg")
