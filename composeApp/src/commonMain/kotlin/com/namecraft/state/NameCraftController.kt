@@ -82,6 +82,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -1055,6 +1056,8 @@ class NameCraftController(
     /** Goes on with what anything but the user has interrupted. Returns whether a transfer is running now. */
     suspend fun continueInterrupted(): Boolean {
         isReady.await()
+        // One that is just being interrupted still has to put everything down before it can go on.
+        _state.first { !(it.isExecuting && it.isPausing) }
         if (!_state.value.isExecuting) withContext(Dispatchers.Default) {
             findUnfinishedTransfer()
             goOnByItself()

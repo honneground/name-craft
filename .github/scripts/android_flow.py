@@ -390,7 +390,7 @@ if int(shell("getprop ro.build.version.sdk")) >= 35:
     print("Stopping the job:", stopped)
     if "No matching" in stopped:
         app_log()
-        fail("the job did not run on")
+        fail(f"the job did not run on, with {len(files(TO)) - 1} of {COUNT} files there")
     check_middle()
     arrives("Out of time, continued by jobs", 150)
     shell("device_config delete activity_manager data_sync_fgs_timeout_duration")

@@ -223,6 +223,25 @@ class FileChangesTest {
         everythingArrives(c)
     }
 
+    /** The next one to look after it may come before the last one has put everything down. */
+    @Test
+    fun anInterruptedMoveGoesOnEvenWhenAskedAtOnce() = runBlocking {
+        val c = runningMove()
+        c.interruptTransfer()
+        assertTrue(c.state.value.isExecuting)
+        assertTrue(c.continueInterrupted())
+        everythingArrives(c)
+    }
+
+    @Test
+    fun aMovePausedByTheUserStaysPausedWhenAskedAtOnce() = runBlocking {
+        val c = runningMove()
+        c.pauseTransfer()
+        assertFalse(c.continueInterrupted())
+        assertFalse(c.state.value.isExecuting)
+        assertTrue(c.state.value.unfinished != null)
+    }
+
     @Test
     fun aMoveGoesOnByItselfAfterACrash() = runBlocking {
         stepsToLive = 9
