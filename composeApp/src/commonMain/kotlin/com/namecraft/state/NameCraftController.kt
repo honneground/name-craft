@@ -475,7 +475,7 @@ class NameCraftController(
     fun copyCurrentNames() = copyText(_state.value.listedItems().joinToString("\n") { it.name })
 
     fun setTransferMode(mode: TransferMode) {
-        _state.update { it.copy(transfer = it.transfer.copy(mode = mode), rulesApplied = false) }
+        _state.update { it.copy(transfer = it.transfer.copy(mode = mode), rulesApplied = false).withOutdatedPreview() }
         if (mode != TransferMode.NONE && _state.value.transfer.destination == null) pickDestination()
         schedulePreview(immediate = true)
     }
@@ -487,7 +487,8 @@ class NameCraftController(
                 val picked = transfers.pickDestination()
                 _state.update {
                     when {
-                        picked != null -> it.copy(transfer = it.transfer.copy(destination = picked), rulesApplied = false)
+                        // In one step, so that nobody sees the new folder next to a preview that does not know it.
+                        picked != null -> it.copy(transfer = it.transfer.copy(destination = picked), rulesApplied = false).withOutdatedPreview()
                         it.transfer.destination == null -> it.copy(transfer = Transfer())
                         else -> it
                     }
