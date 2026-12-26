@@ -80,7 +80,11 @@ class DesktopUpdateInstaller(
     override fun hasDownload(version: String) = installed != null && download.file(name(version)).isFile
 
     override suspend fun download(version: String, onStep: (InstallStep) -> Unit) {
-        download.fetch(version, name(version), onStep)
+        try {
+            download.fetch(version, name(version), onStep)
+        } catch (e: InstallException) {
+            throw e.logged()
+        }
     }
 
     override fun cleanUp() {
@@ -118,9 +122,12 @@ class DesktopUpdateInstaller(
             InstallStep.Restarting
         } catch (e: IOException) {
             stage?.deleteRecursively()
-            throw InstallException(InstallFailure.REPLACE, e)
+            throw InstallException(InstallFailure.REPLACE, e).logged()
         }
     }
+
+    /** The screen only says what it means for the user. */
+    private fun InstallException.logged() = also { System.err.println("The update failed: $reason, $cause") }
 
     private fun unpack(zip: File, target: File) = ZipFile(zip).use { content ->
         for (entry in content.entries()) {

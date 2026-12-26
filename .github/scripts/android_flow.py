@@ -1,85 +1,8 @@
 """Opens a real folder on an emulator, renames its files, undoes that, and checks the storage each time."""
-import base64, functools, hashlib, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time
-import xml.etree.ElementTree as ET
+import re, subprocess, time
+from android_screen import *
 
-APK, OUT = sys.argv[1], sys.argv[2]
-APP = "com.namecraft.app"
 FOLDER = "/sdcard/Documents/NcTest"
-os.makedirs(OUT, exist_ok=True)
-shots = 0
-
-
-def adb(*args, check=True):
-    done = subprocess.run(["adb", *args], capture_output=True, timeout=120)
-    text = done.stdout.decode("utf-8", "replace")
-    if check and done.returncode:
-        raise SystemExit(f"adb {' '.join(args)} failed: {text}{done.stderr.decode('utf-8', 'replace')}")
-    return text
-
-
-def shell(command, check=True):
-    return adb("shell", command, check=check)
-
-
-def snap(name):
-    global shots
-    shots += 1
-    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
-    open(f"{OUT}/{shots:02d}-{name}.png", "wb").write(png)
-
-
-def nodes():
-    shell("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml", check=False)
-    raw = shell("cat /sdcard/ui.xml", check=False)
-    try:
-        return list(ET.fromstring(raw).iter("node"))
-    except ET.ParseError:
-        return []
-
-
-def find(match, seconds=40):
-    end = time.time() + seconds
-    while time.time() < end:
-        shown = nodes()
-        blocker = next((n for n in shown if (n.get("text") or "").endswith("isn't responding")), None)
-        if blocker is not None:
-            print("Dismissed:", blocker.get("text"))
-            if "Name Craft" in blocker.get("text"):
-                fail("the app stopped responding")
-            tap(next(n for n in shown if n.get("text") == "Close app"))
-            continue
-        for node in shown:
-            if match(node.get("text") or "") or match(node.get("content-desc") or ""):
-                return node
-        time.sleep(1)
-    return None
-
-
-def tap(node):
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
-    shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
-    time.sleep(1.5)
-
-
-def fail(reason):
-    snap("failed")
-    print("On screen:", [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")])
-    print("Crashes:", adb("logcat", "-b", "crash", "-d", check=False)[-6000:])
-    print("Process:", shell(f"pidof {APP}", check=False), shell("dumpsys activity activities | grep -E 'topResumed|Hist|mResumed' | head -20", check=False))
-    log = adb("logcat", "-b", "all", "-d", check=False)
-    open(f"{OUT}/logcat.txt", "w", encoding="utf-8").write(log)
-    print("About the app:")
-    for line in [l for l in log.splitlines() if APP in l and re.search("kill|died|stop|crash|start proc", l, re.I)][-25:]:
-        print("  ", line[:300])
-    raise SystemExit(f"FAILED: {reason}")
-
-
-def press(label, seconds=40):
-    wanted = label.lower()
-    node = find(lambda text: text.lower() == wanted, seconds)
-    if node is None:
-        fail(f"'{label}' is not on the screen")
-    tap(node)
 
 
 def files(folder=None):
@@ -99,15 +22,7 @@ def expect(names):
 ORIGINAL = ["IMG_1.jpg", "IMG_2.jpg", "notes.txt", "photo.jpg"]
 RENAMED = ["trip_" + name for name in ORIGINAL]
 
-adb("install", "-r", "-g", APK)
-# Right after its start Android is still busy with itself, and everything on it seems to hang.
-settled = time.time() + 150
-while time.time() < settled:
-    load = float(shell("cat /proc/loadavg").split()[0])
-    if load < 4:
-        break
-    time.sleep(5)
-print("Load:", load)
+install()
 shell(f"rm -rf {FOLDER}; mkdir -p {FOLDER}; cd {FOLDER} && for f in {' '.join(ORIGINAL[:3])}; do echo $f > $f; done")
 adb("push", "composeApp/src/desktopTest/resources/details/exif.jpg", f"{FOLDER}/photo.jpg")
 # "am" reports errors in its output only.
@@ -211,9 +126,14 @@ snap("undone")
 
 # The date a photo was taken comes from inside the file. The prefix is still there.
 press("Rules")
+# The page is where it was left, which is further down.
+for _ in range(2):
+    shell("input swipe 500 900 500 1700 200")
+    time.sleep(1)
 tap(next(n for n in nodes() if n.get("class") == "android.widget.EditText"))
 shell("input text '{exif_date}-{n}'")
 time.sleep(1)
+snap("photo-rule")
 shell("input keyevent KEYCODE_ESCAPE")
 time.sleep(1)
 press("Preview")
@@ -238,23 +158,12 @@ time.sleep(4)
 # Copying and moving to another folder, whatever happens to the app meanwhile.
 FROM, TO = "/sdcard/Documents/NcFrom", "/sdcard/Documents/NcTo"
 COUNT, SIZE = 40, 8
-START = f"am start -W -n {APP}/com.namecraft.android.MainActivity"
 
 
 def checksums(folder):
     """By name. The rules from above still apply, so that files arrive under new names."""
     lines = shell(f"md5sum {folder}/* 2>/dev/null", check=False).splitlines()
     return {line.split()[1].split("/")[-1]: line.split()[0] for line in lines}
-
-
-def scroll_to(label):
-    for _ in range(12):
-        node = find(lambda t: t == label, 1)
-        if node is not None:
-            return node
-        shell("input swipe 500 1500 500 900 300")
-        time.sleep(1)
-    fail(f"'{label}' is not on the screen")
 
 
 def app_log():
@@ -471,91 +380,4 @@ shell(f"am force-stop {APP}")
 time.sleep(3)
 again = shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")
 print("Second start:", re.search(r"TotalTime: (\d+)", again).group(1), "ms")
-
-
-def update():
-    """The app fetches a newer one from this machine, and Android installs it."""
-    def openssl(*args):
-        return subprocess.run(["openssl", *args], check=True, capture_output=True).stdout
-
-    site = tempfile.mkdtemp()
-    release = f"{site}/v0.99.0"
-    os.makedirs(release)
-    name = "NameCraft-0.99.0-android.apk"
-    shutil.copy(sys.argv[3], f"{release}/{name}")
-    sums = f"{release}/SHA256SUMS.txt"
-    open(sums, "w").write(f"{hashlib.sha256(open(sys.argv[3], 'rb').read()).hexdigest()}  {name}\n")
-    openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", f"{site}/key.pem")
-    public = base64.b64encode(openssl("pkey", "-in", f"{site}/key.pem", "-pubout", "-outform", "DER")).decode()
-    open(sums + ".sig", "wb").write(base64.b64encode(openssl("dgst", "-sha256", "-sign", f"{site}/key.pem", sums)))
-    open(f"{site}/latest.json", "w").write(json.dumps({"tag_name": "v0.99.0", "body": "- Newer", "html_url": ""}))
-    server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=site))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    # This is how an emulator calls the machine it runs on.
-    address = f"http://10.0.2.2:{server.server_port}"
-    open(f"{site}/source.json", "w").write(json.dumps({"latest": f"{address}/latest.json", "downloads": address, "publicKey": public}))
-    adb("push", f"{site}/source.json", "/data/local/tmp/source.json")
-    shell(f"cat /data/local/tmp/source.json | run-as {APP} sh -c 'cat > files/update-source.json'")
-
-    shell(f"am force-stop {APP}")
-    shell(START)
-    time.sleep(3)
-    press("More")
-    press("Settings")
-    press("General")
-    tap(scroll_to("Check now"))
-    if find(lambda t: t == "Version 0.99.0 is available", 20) is None:
-        fail("the newer version is not offered")
-    snap("update-offered")
-    press("Download and install")
-    if find(lambda t: t.startswith("Android needs your permission"), 60) is None:
-        fail("the app does not ask for the permission to install")
-    snap("update-permission")
-    press("Allow")
-    source = find(lambda t: t.lower() == "allow from this source", 20)
-    if source is None:
-        fail("the setting for the permission did not open")
-    process = shell(f"pidof {APP}", check=False).strip()
-    tap(source)
-    snap("update-allowed")
-    shell("input keyevent KEYCODE_BACK")
-    time.sleep(3)
-    print("The permission has ended the app:", process != shell(f"pidof {APP}", check=False).strip())
-
-    def installer(seconds):
-        end = time.time() + seconds
-        while time.time() < end:
-            for node in nodes():
-                if "packageinstaller" in node.get("package", "") and (node.get("text") or "").lower() in ("update", "install"):
-                    return node
-            time.sleep(1)
-
-    button = installer(40)
-    if button is None:
-        fail("the installer of Android does not come up by itself")
-    snap("update-installer")
-    tap(button)
-    for _ in range(60):
-        if "versionName=0.99.0" in shell(f"dumpsys package {APP}", check=False):
-            break
-        time.sleep(1)
-    else:
-        fail("the newer version is not installed")
-    time.sleep(2)
-    snap("updated")
-    shell(START)
-    for _ in range(20):
-        if not shell(f"run-as {APP} ls cache/updates 2>/dev/null", check=False).strip():
-            break
-        time.sleep(1)
-    else:
-        fail("the downloaded package is still there")
-    if not shell(f"pidof {APP}", check=False).strip():
-        fail("the newer version does not run")
-    server.shutdown()
-    print("Updated itself to 0.99.0 and started")
-
-
-if len(sys.argv) > 3:
-    update()
 print("PASSED")

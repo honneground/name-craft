@@ -93,9 +93,12 @@ output = open(os.path.join(work, "output.txt"), "wb")
 began = time.time()
 first = subprocess.Popen([PROGRAM], env=environment, stdout=output, stderr=output)
 while time.time() - began < 150 and not is_new():
+    # Asking for its state lets a program that has ended disappear. Until then it seems to run on.
+    first.poll()
     time.sleep(1)
 if not is_new():
     print(open(output.name, errors="replace").read()[-4000:])
+    print("Ended:", first.poll(), "Running:", running(), "Beside it:", os.listdir(os.path.dirname(app or PROGRAM)))
     end("FAILED: it is still the old version", 1)
 print(f"Replaced after {time.time() - began:.0f} s")
 while time.time() - began < 210 and not running():

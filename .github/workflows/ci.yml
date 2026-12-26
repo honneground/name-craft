@@ -118,7 +118,7 @@ jobs:
           retention-days: 14
 
   android-emulator:
-    name: Android ${{ matrix.api }} (emulator)
+    name: Android ${{ matrix.api }} (${{ matrix.check }})
     needs: android-build
     runs-on: ubuntu-latest
     strategy:
@@ -126,6 +126,7 @@ jobs:
       matrix:
         # Android 8 still uses the storage permission, the newer one only the folder picker.
         api: [26, 35]
+        check: [flow, update]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -137,7 +138,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Open, rename and undo in a real folder
+      - name: Rename in real folders, or update the app
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -150,10 +151,10 @@ jobs:
           disable-animations: true
           # Some runners send api.github.com to an address only they can use, so ask a public name server.
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1
-          script: python3 .github/scripts/android_flow.py apk/androidApp-debug.apk android-check apk/newer.apk
+          script: python3 .github/scripts/android_${{ matrix.check }}.py apk/androidApp-debug.apk android-check apk/newer.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: check-android-${{ matrix.api }}
+          name: check-android-${{ matrix.api }}-${{ matrix.check }}
           path: android-check
           retention-days: 7
