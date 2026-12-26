@@ -4,6 +4,8 @@
 
 It combines a low-friction **Simple** mode for everyday renames with a composable **Advanced** rule pipeline, real-time character-level diff previews, proactive conflict detection, and a safe two-phase execution engine with one-click **Undo**.
 
+![Name Craft renaming photos, with the old and new names side by side](docs/screenshot.png)
+
 - **In the browser**: https://honneground.github.io/name-craft/ (renames files in your own folders in Chrome and Edge on a computer; other browsers get sample files to try it with)
 - **Windows, macOS, Linux and Android**: there is no release yet. Every [CI run](https://github.com/honneground/name-craft/actions/workflows/ci.yml) keeps its unsigned installers and a debug APK for 14 days.
 
@@ -60,7 +62,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - Real-time **Filter** supporting keywords, wildcards (`IMG_*.jpg`), comma-separated extensions (`.jpg, .png`), and exclusions (`!draft`).
 - **Offline & Private by Design**
   - No telemetry, and files never leave the device.
-  - The only connection is the **check for updates** under *Settings > General*. It runs when you press the button, or once a day at startup if you switch that on. It asks GitHub for the latest published release (the web version asks its own site), shows what is new and opens the download page. Nothing is downloaded or installed by itself. Android needs its network permission for this alone.
+  - The only connection the installed versions make is the **check for updates** under *Settings > General*. It runs when you press the button, or once a day at startup if you switch that on. It asks GitHub for the latest published release (the web version asks its own site), shows what is new and opens the download page. Nothing is downloaded or installed by itself. Android needs its network permission for this alone.
   - The web version loads fallback fonts from the web when names use scripts the bundled font lacks, such as Chinese or Cyrillic.
   - Android 11+ (API 30+) uses **Storage Access Framework** (`ACTION_OPEN_DOCUMENT_TREE`) without requesting `MANAGE_EXTERNAL_STORAGE`.
 - **Theming & i18n-Ready Architecture**
