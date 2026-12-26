@@ -1,4 +1,13 @@
-The first, early release of Name Craft, which renames many files at once. New names appear in a preview first, nothing is ever overwritten, and Undo brings the old names back.
+An early version of Name Craft, which renames many files at once. New names appear in a preview first, nothing is ever overwritten, and Undo brings the old names back.
+
+## New in 0.1.1
+
+- **Copy or move** files to another folder under their new names, on every platform. Switch it on under *Settings > Advanced*.
+- **Interruptions do no harm.** Every copy is compared with its original, and a moved original is deleted last. After a crash, a restart or a closed app the transfer goes on by itself.
+- **Android works in the background**, with the progress in a notification.
+- Leave out, rename or reorder single items, paste a list of names, and use more details in name templates.
+- On Windows, macOS and Linux: change dates and attributes.
+- The appearance has its own panel, apart from the settings.
 
 ## Which file?
 
