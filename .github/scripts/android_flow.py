@@ -217,9 +217,10 @@ shell("settings put system font_scale 1.0")
 time.sleep(4)
 
 
-# Copying and moving to another folder, with the app killed in the middle.
+# Copying and moving to another folder, whatever happens to the app meanwhile.
 FROM, TO = "/sdcard/Documents/NcFrom", "/sdcard/Documents/NcTo"
-COUNT = 40
+COUNT, SIZE = 40, 8
+START = f"am start -W -n {APP}/com.namecraft.android.MainActivity"
 
 
 def checksums(folder):
@@ -238,11 +239,21 @@ def scroll_to(label):
     fail(f"'{label}' is not on the screen")
 
 
-def interrupt(mode, before):
-    """Starts the batch, kills the app once some files are there, and lets it go on after a new start."""
-    shell(f"rm -rf {TO}; mkdir -p {TO}; echo theirs > {TO}/mine.txt")
+def app_log():
+    """What the app and the system say about its way back."""
+    lines = adb("logcat", "-d", "-v", "time", check=False).splitlines()
+    for line in [l for l in lines if " NameCraft" in l or "NameCraft(" in l or (APP in l and re.search("Scheduling restart|Start proc|Killing", l))][-14:]:
+        print("   ", line[:220])
+
+
+def start(mode, then):
+    """Starts a batch from a fresh app and runs the command [then] once some files are there."""
+    global wanted, mine
+    shell(f"am force-stop {APP}; rm -rf {TO}; mkdir -p {TO}; echo theirs > {TO}/mine.txt")
     mine = checksums(TO)
-    wanted = sorted([*before.values(), *mine.values()])
+    wanted = sorted([*originals.values(), *mine.values()])
+    shell(START)
+    time.sleep(3)
     press("Open folder")
     choose("NcFrom")
     if find(lambda t: t.startswith("v1.bin")) is None:
@@ -256,44 +267,51 @@ def interrupt(mode, before):
     if button is None:
         fail(f"the button does not offer to {mode.lower()} {COUNT} items")
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", button.get("bounds")))
+    adb("logcat", "-c", check=False)
     # All in one shell command, since each call takes longer than several files do.
-    print(mode, "killed with", shell(
-        f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}; n=0; while [ $n -lt 2000 ]; do n=$((n+1)); "
-        f"if [ $(ls {TO} | wc -l) -ge 8 ]; then am force-stop {APP}; break; fi; done; ls {TO} | wc -l"
-    ).strip(), "files there")
+    print(shell(
+        f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}; n=0; while [ $n -lt 3000 ]; do n=$((n+1)); "
+        f"if [ $(ls {TO} | wc -l) -ge 8 ]; then {then}; break; fi; done; ls {TO} | wc -l", check=False
+    ).strip())
+
+
+def check_middle():
+    """Every file must exist in full, and the batch must not be over."""
     left, there = checksums(FROM), checksums(TO)
     parts = [name for name in there if name.startswith("__nc_part_")]
-    print("After the kill:", len(left), "here,", len(there), "there, of these in progress:", shell(f"ls -l {TO} | grep __nc_part_", check=False).strip() or "none")
-    if not set(before.values()) <= set(left.values()) | set(there.values()):
+    print("In the middle:", len(left), "here,", len(there), "there, of these in progress:", len(parts))
+    if not set(originals.values()) <= set(left.values()) | set(there.values()):
         fail("a file is lost")
     for name, checksum in there.items():
         if name not in parts and checksum not in wanted:
             fail(f"{name} is damaged")
     if len(there) - len(parts) > COUNT:
-        fail("everything was done before the kill, so this checks nothing")
+        fail("everything was done already, so this checks nothing")
 
-    shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")
-    time.sleep(4)
-    press("Preview")
-    if find(lambda t: t == "Continue", 15) is None:
-        fail("the app does not offer to go on")
-    snap(f"{mode}-unfinished")
-    press("Continue")
-    for _ in range(60):
-        if find(lambda t: t == "Continue", 1) is None and sorted(checksums(TO).values()) == wanted:
-            break
+
+def arrives(what, seconds, mode="Copy", required=True):
+    began = time.time()
+    while time.time() - began < seconds:
+        names = files(TO)
+        if len(names) == COUNT + 1 and not any(name.startswith("__nc") for name in names):
+            time.sleep(2)
+            there = checksums(TO)
+            if sorted(there.values()) != wanted or not mine.items() <= there.items():
+                fail(f"{what}: it did not end well: {names}")
+            if checksums(FROM) != (originals if mode == "Copy" else {}):
+                fail(f"{what}: the originals are wrong: {files(FROM)}")
+            print(f"{what}: all {COUNT} files arrived unharmed after {time.time() - began:.0f} s")
+            app_log()
+            return True
         time.sleep(1)
-    time.sleep(3)
-    snap(f"{mode}-continued")
-    if sorted(checksums(TO).values()) != wanted or not mine.items() <= checksums(TO).items():
-        fail(f"it did not end well: {files(TO)}")
-    if checksums(FROM) != (before if mode == "Copy" else {}):
-        fail(f"the originals are wrong: {files(FROM)}")
-    print(mode, "went on after the kill: all", COUNT, "files are there and unharmed")
+    if required:
+        app_log()
+        fail(f"{what}: only {len(files(TO)) - 1} files after {seconds} s")
+    return False
 
 
 shell(f"rm -rf {FROM}; mkdir -p {FROM}")
-shell(f"for i in $(seq 1 {COUNT}); do dd if=/dev/urandom of={FROM}/v$i.bin bs=1048576 count=3 2>/dev/null; done")
+shell(f"for i in $(seq 1 {COUNT}); do dd if=/dev/urandom of={FROM}/v$i.bin bs=1048576 count={SIZE} 2>/dev/null; done")
 originals = checksums(FROM)
 if len(originals) != COUNT:
     fail(f"only {len(originals)} test files")
@@ -307,17 +325,79 @@ tap(switch)
 snap("switched")
 shell("input keyevent KEYCODE_BACK")
 time.sleep(1)
-interrupt("Copy", originals)
-interrupt("Move", originals)
+
+# A forced stop also takes away what the app had arranged with the system, so it goes on when it is opened.
+for mode in ("Copy", "Move"):
+    start(mode, f"am force-stop {APP}")
+    check_middle()
+    shell(START)
+    arrives(f"{mode}, forced to stop and opened again", 120, mode)
+    snap(f"{mode}-continued")
+press("Preview")
 press("Undo")
-for _ in range(40):
-    if checksums(FROM) == originals:
+for _ in range(60):
+    if files(FROM) == sorted(originals) and files(TO) == ["mine.txt"]:
         break
     time.sleep(1)
-snap("moved-back")
 if checksums(FROM) != originals or files(TO) != ["mine.txt"]:
     fail(f"undo did not bring all back: {files(FROM)}, {files(TO)}")
 print("Undo moved all back")
+
+# Another app in front, and this one swiped away.
+start("Copy", "input keyevent KEYCODE_HOME")
+service = shell(f"dumpsys activity services {APP}", check=False)
+if "TransferService" not in service or "isForeground=true" not in service:
+    fail(f"no service keeps the app alive: {service[:1500]}")
+if f"pkg={APP}" not in shell("dumpsys notification", check=False):
+    fail("there is no notification")
+shell("cmd statusbar expand-notifications", check=False)
+time.sleep(1.5)
+snap("notification")
+shell("cmd statusbar collapse", check=False)
+stacks = shell("am stack list", check=False)
+block = next((part for part in re.split(r"(?m)^(?=\S*(?:Stack|Task) id=)", stacks) if APP in part), "")
+number = re.search(r"id=(\d+)", block)
+if number is None:
+    print("NOTE: could not swipe the app away:", stacks[:600])
+else:
+    print("Swiped away:", shell(f"am stack remove {number.group(1)} 2>&1", check=False).strip() or "yes")
+arrives("In the background", 180)
+snap("background-done")
+
+# The system takes the process away, as it does when it needs the memory.
+start("Copy", f"input keyevent KEYCODE_HOME; su 0 kill -9 $(pidof {APP})")
+check_middle()
+if not arrives("Process killed, came back by itself", 100, required=False):
+    print("NOTE: the service did not come back, so the job has to")
+    print(shell(f"cmd jobscheduler run -f {APP} 1 2>&1", check=False).strip())
+    arrives("Process killed, continued by the job", 120)
+snap("killed-done")
+
+# The device restarts, and nobody opens the app.
+start("Copy", "sync; input keyevent KEYCODE_HOME")
+subprocess.run(["adb", "reboot"], timeout=60)
+time.sleep(10)
+subprocess.run(["adb", "wait-for-device"], timeout=240)
+for _ in range(120):
+    if shell("getprop sys.boot_completed", check=False).strip() == "1" and "Documents" in shell("ls /sdcard", check=False):
+        break
+    time.sleep(2)
+else:
+    fail("the device did not come back")
+time.sleep(5)
+check_middle()
+if f"{APP}/com.namecraft.android.TransferJobService" not in shell("dumpsys jobscheduler", check=False):
+    fail("the system has forgotten the transfer")
+# It would come within a quarter of an hour. Nothing else is different when it is told to do it now.
+print(shell(f"cmd jobscheduler run -f {APP} 1 2>&1", check=False).strip())
+arrives("Device restarted, continued by the job", 180)
+snap("restarted-done")
+if "TransferJobService" in shell(f"dumpsys jobscheduler {APP}", check=False).split("Past jobs")[0].split("Job history")[0]:
+    print("NOTE: a job is still listed:", [l.strip() for l in shell(f"dumpsys jobscheduler {APP}", check=False).splitlines() if "TransferJobService" in l][:6])
+shell(START)
+time.sleep(4)
+if find(lambda t: t == "Continue", 4) is not None:
+    fail("something is still open")
 if not shell(f"pidof {APP}", check=False).strip():
     fail("the app is not running any more")
 shell(f"am force-stop {APP}")

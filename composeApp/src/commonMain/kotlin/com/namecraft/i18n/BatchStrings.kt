@@ -59,6 +59,9 @@ object BatchStrings {
     }
     fun unfinishedBody(done: Int, total: Int, reason: String?) =
         "$done of $total done." + (if (reason == null) "" else " $reason.") + " Continue where it stopped, or stop here and leave the rest where it is."
+    fun unfinishedShort(done: Int, total: Int, reason: String?) = "$done of $total done." + if (reason == null) "" else " $reason."
+    const val CONTINUING = "Continuing…"
+    const val TRANSFERS = "Copying and moving"
     const val UNFINISHED_FIRST = "Finish or stop the interrupted transfer first."
     const val NO_JOURNAL = "Progress cannot be saved on this device, so nothing was started."
     const val SAMPLES_STAY = "Open a folder to use this. The samples only exist on this page."

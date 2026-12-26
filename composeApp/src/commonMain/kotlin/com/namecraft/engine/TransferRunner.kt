@@ -15,7 +15,8 @@ import kotlinx.coroutines.CancellationException
  * complete copy of every file exists, and the final name never belongs to half a file.
  *
  * After an interruption the journal says what was going on, but only the disk is believed: whatever
- * is found there is compared again before anything is deleted.
+ * is found there is compared before anything is deleted. A comparison that was interrupted goes on
+ * where it was, as long as neither file has changed since.
  */
 class TransferRunner(
     private val job: TransferJob,
@@ -25,7 +26,7 @@ class TransferRunner(
     private val states: FileChangeOperations?,
     nowMillis: Long,
     /** What an interrupted run has recorded; null for a new job. */
-    earlier: List<TransferStep?>? = null,
+    earlier: TransferRecord? = null,
     private val isPaused: () -> Boolean = { false },
     private val onProgress: (done: Int, total: Int, part: Float) -> Unit = { _, _, _ -> },
 ) {
@@ -33,7 +34,8 @@ class TransferRunner(
     private class Gone : Exception("the item no longer exists")
     private class Unreachable(cause: Throwable) : Exception(cause.message, cause)
 
-    private val steps: MutableList<TransferStep?> = earlier?.toMutableList() ?: MutableList(job.entries.size) { null }
+    private val steps: MutableList<TransferStep?> = earlier?.steps?.toMutableList() ?: MutableList(job.entries.size) { null }
+    private val checks = earlier?.checks.orEmpty().toMutableMap()
     private val isResumed = earlier != null
     private val logs = LogCollector("${job.id}_$nowMillis", nowMillis)
     private val namesFound = HashMap<String, Set<String>>()
@@ -165,7 +167,7 @@ class TransferRunner(
         if (source != null) {
             // A file of that name is only ours when the part has become it.
             val isOurs = part == null && final != null && steps[i]?.state in listOf(TransferState.WHOLE, TransferState.THERE)
-            return if (final != null && isOurs && isSame(entry.sourceRef, final)) Found(landed = final) else Found(part = part)
+            return if (final != null && isOurs && isSame(i, entry.sourceRef, final)) Found(landed = final) else Found(part = part)
         }
 
         // The original is gone, so this is the file itself.
@@ -193,6 +195,8 @@ class TransferRunner(
             val before = ops.stat(entry.sourceRef) ?: throw Gone()
             var offset = 0L
             val isContinued = part != null
+            // Has to be found out now, since sealing sets the date again.
+            if (part == null || checks[i]?.copy != ops.stat(part)) checks.remove(i)
             if (part == null) {
                 mark(i, TransferState.COPYING)
                 part = ops.createPart(entry.folderRef, job.partName(i))
@@ -201,9 +205,12 @@ class TransferRunner(
             }
             val isWhole = try {
                 // A complete part may be read-only by now, like its original.
-                if (!isContinued || offset != before.size) write(entry, part, offset, before.size)
+                if (!isContinued || offset != before.size) {
+                    checks.remove(i)
+                    write(i, entry, part, offset, before.size)
+                }
                 ops.seal(entry.sourceRef, part)
-                isSame(entry.sourceRef, part)
+                isSame(i, entry.sourceRef, part)
             } catch (_: NotResumableException) {
                 false
             }
@@ -219,7 +226,7 @@ class TransferRunner(
         return ops.publish(part, entry.folderRef, entry.name)
     }
 
-    private suspend fun write(entry: TransferEntry, part: String, offset: Long, size: Long?) {
+    private suspend fun write(i: Int, entry: TransferEntry, part: String, offset: Long, size: Long?) {
         val writer = ops.openWriter(entry.sourceRef, part, offset)
         try {
             var at = offset
@@ -231,10 +238,12 @@ class TransferRunner(
                 if (size != null && size > 0) report(at.toFloat() / size / 2)
                 if (isPaused()) {
                     writer.commit()
+                    journal.written(i, at)
                     throw Paused()
                 }
                 if (at - saved >= ops.checkpointAfter(saved)) {
                     writer.commit()
+                    journal.written(i, at)
                     saved = at
                 }
             }
@@ -244,19 +253,35 @@ class TransferRunner(
         }
     }
 
-    private suspend fun isSame(first: String, second: String): Boolean {
-        val size = ops.stat(first)?.size
-        val other = ops.stat(second)?.size
-        if (size != null && other != null && size != other) return false
-        val comparison = ops.openComparison(first, second)
+    private suspend fun isSame(i: Int, first: String, second: String): Boolean {
+        val source = ops.stat(first)
+        val copy = ops.stat(second)
+        val size = source?.size
+        if (size != null && copy?.size != null && size != copy.size) return false
+        var at = checks[i]?.takeIf { size != null && it.source == source && it.copy == copy }?.same ?: 0L
+        if (at > 0 && at == size) return true
+        var saved = at
+        suspend fun remember() {
+            if (at == saved || size == null || copy == null) return
+            val check = TransferCheck(at, source, copy)
+            journal.checked(i, check)
+            checks[i] = check
+            saved = at
+        }
+
+        val comparison = ops.openComparison(first, second, at)
         try {
-            var at = 0L
             while (true) {
                 val count = comparison.next(BLOCK)
+                if (count == 0) remember()
                 if (count <= 0) return count == 0
                 at += count
                 if (size != null && size > 0) report(0.5f + at.toFloat() / size / 2)
-                if (isPaused()) throw Paused()
+                if (isPaused()) {
+                    remember()
+                    throw Paused()
+                }
+                if (at - saved >= CHECKED) remember()
             }
         } finally {
             comparison.close()
@@ -354,5 +379,6 @@ class TransferRunner(
 
     private companion object {
         const val BLOCK = 4 * 1024 * 1024
+        const val CHECKED = 256L * 1024 * 1024
     }
 }

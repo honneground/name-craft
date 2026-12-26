@@ -1,8 +1,10 @@
 package com.namecraft.engine
 
 import com.namecraft.model.Destination
+import kotlinx.serialization.Serializable
 
 /** What tells whether a file is still the same. The size is unknown for some files in the cloud. */
+@Serializable
 data class FileStamp(val size: Long?, val modifiedMillis: Long)
 
 /** Thrown by [TransferOperations.openWriter] where a file can only be written from its start. */
@@ -22,6 +24,9 @@ interface TransferOperations {
 
     /** Has the system remember that these files and folders may be used, also after a restart. */
     suspend fun keepAccess(refs: List<String>) = Unit
+
+    /** Whether [regainAccess] would work without asking the user. */
+    suspend fun hasAccess(refs: List<String>): Boolean = true
 
     /** Gets that access back after a restart, which may ask the user. */
     suspend fun regainAccess(refs: List<String>) = Unit
@@ -52,7 +57,8 @@ interface TransferOperations {
     /** Gives a complete part the dates and attributes of its original, as far as the system can. */
     suspend fun seal(itemRef: String, partRef: String) = Unit
 
-    suspend fun openComparison(firstRef: String, secondRef: String): Comparison
+    /** Compares two files from [offset] on. */
+    suspend fun openComparison(firstRef: String, secondRef: String, offset: Long = 0): Comparison
 
     /** Gives a file of our own its final name. Never replaces a file. */
     suspend fun publish(partRef: String, folderRef: String, newName: String): String

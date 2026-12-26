@@ -1,5 +1,6 @@
 package com.namecraft
 
+import com.namecraft.engine.Comparison
 import com.namecraft.engine.PartWriter
 import com.namecraft.engine.TransferJob
 import com.namecraft.engine.TransferJournal
@@ -111,7 +112,7 @@ abstract class TransferTestBase {
     protected fun runner(job: TransferJob, ops: TransferOperations, log: AppendLog, resumes: Boolean, isPaused: () -> Boolean = { false }) =
         TransferRunner(
             job, ops, TransferJournal(log), states, 2L,
-            earlier = if (resumes) TransferJournal.read((log as MemoryLog).lines)!!.second else null,
+            earlier = if (resumes) TransferJournal.read((log as MemoryLog).lines)!! else null,
             isPaused = isPaused,
         )
 
@@ -259,6 +260,42 @@ class TransferTest : TransferTestBase() {
         copied = 0
         runner(job, ops, log, resumes = true).run()
         assertEquals(big.size - 8 * 1024 * 1024, copied, "the first half was copied again")
+        assertEquals(big.contentHashCode(), File(to, "big.bin").readBytes().contentHashCode())
+    }
+
+    @Test
+    fun anInterruptedComparisonGoesOnToo() = runBlocking {
+        reset()
+        val log = MemoryLog()
+        val job = job(copies = false).let { it.copy(entries = it.entries.filter { e -> e.name == "big.bin" }) }
+        var compared = 0
+        var isPaused = false
+        val ops = object : TransferOperations by real {
+            override suspend fun moveDirectly(itemRef: String, itemFolderRef: String, folderRef: String, newName: String): String? = null
+            override suspend fun openComparison(firstRef: String, secondRef: String, offset: Long): Comparison {
+                val whole = real.openComparison(firstRef, secondRef, offset)
+                return object : Comparison by whole {
+                    override suspend fun next(length: Int) = whole.next(length).also { compared += it; isPaused = true }
+                }
+            }
+        }
+        val first = start(job, ops, log) { isPaused }
+        assertFalse(first.isComplete)
+        assertEquals(4 * 1024 * 1024, compared)
+        runner(job, ops, log, resumes = true).run()
+        assertEquals(big.size, compared, "something was compared twice")
+        assertEquals(big.contentHashCode(), File(to, "big.bin").readBytes().contentHashCode())
+
+        // What was compared says nothing about a file that has changed since.
+        reset()
+        log.lines.clear()
+        compared = 0
+        isPaused = false
+        start(job, ops, log) { isPaused }
+        val part = File(to, job.partName(0))
+        part.writeBytes(part.readBytes().also { it[7] = (it[7] + 1).toByte() })
+        part.setLastModified(july + 60_000)
+        assertEquals(1, runner(job, ops, log, resumes = true).apply { run() }.result().succeeded)
         assertEquals(big.contentHashCode(), File(to, "big.bin").readBytes().contentHashCode())
     }
 

@@ -180,13 +180,17 @@ internal class AndroidTransfers(
         }
     }
 
-    override suspend fun openComparison(firstRef: String, secondRef: String): Comparison = storage {
+    override suspend fun openComparison(firstRef: String, secondRef: String, offset: Long): Comparison = storage {
         val first = open(firstRef).stream
         val second = try {
             open(secondRef).stream
         } catch (e: Exception) {
             first.close()
             throw e
+        }
+        if (offset > 0) {
+            first.channel.position(offset)
+            second.channel.position(offset)
         }
         object : Comparison {
             private var a = ByteBuffer.allocate(0)

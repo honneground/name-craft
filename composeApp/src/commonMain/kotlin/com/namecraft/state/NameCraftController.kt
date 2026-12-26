@@ -15,8 +15,9 @@ import com.namecraft.engine.TransferJob
 import com.namecraft.engine.TransferJournal
 import com.namecraft.engine.TransferKind
 import com.namecraft.engine.TransferOperations
+import com.namecraft.engine.TransferRecord
+import com.namecraft.engine.TransferRun
 import com.namecraft.engine.TransferRunner
-import com.namecraft.engine.TransferStep
 import com.namecraft.engine.TwoPhaseRenameExecutor
 import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.EnglishStrings
@@ -68,6 +69,7 @@ import com.namecraft.platform.SAMPLE_ROOT
 import com.namecraft.platform.currentTimeMillis
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -226,6 +228,8 @@ data class UnfinishedTransfer(
     val destination: String,
     /** Why it stopped, when it was not the user. */
     val reason: String? = null,
+    /** It was not the user who stopped it, so that it may go on without them. */
+    val goesOnByItself: Boolean = false,
 )
 
 /** What the main button does. */
@@ -274,20 +278,34 @@ class NameCraftController(
     /** A batch started right after launch waits for the recovery, which still holds the journal. */
     private val recovery = Mutex()
 
+    /** Done once it is known whether an earlier run has left something behind. */
+    private val isReady = CompletableDeferred<Unit>()
+
+    /** Whether the pause under way is the wish of the user. */
+    @Volatile
+    private var isPausedByUser = false
+
     init {
         loadPersistedState()
         if (fileSystem.info.isDemoSandbox) {
             loadDemoWorkspace()
-            scope.launch { withContext(Dispatchers.Default) { findUnfinishedTransfer() } }
+            scope.launch { withContext(Dispatchers.Default) { lookForTransfer() } }
         } else {
             scope.launch {
                 withContext(Dispatchers.Default) {
                     recoverInterruptedBatch()
-                    findUnfinishedTransfer()
+                    lookForTransfer()
                 }
                 reopenLastFolder()
             }
         }
+    }
+
+    private suspend fun lookForTransfer() = try {
+        findUnfinishedTransfer()
+        goOnByItself()
+    } finally {
+        isReady.complete(Unit)
     }
 
     private fun loadPersistedState() {
@@ -1020,14 +1038,34 @@ class NameCraftController(
     }
 
     /** Stops after the block being copied. The rest waits for [continueTransfer], also after a restart. */
-    fun pauseTransfer() = _state.update { if (it.isExecuting && it.canPause) it.copy(isPausing = true) else it }
+    fun pauseTransfer() {
+        isPausedByUser = true
+        interruptTransfer()
+    }
+
+    /** Like [pauseTransfer], but the rest goes on by itself: at the next start or with [continueInterrupted]. */
+    fun interruptTransfer() = _state.update { if (it.isExecuting && it.canPause) it.copy(isPausing = true) else it }
 
     fun continueTransfer() = resumeTransfer(stops = false)
 
     /** Keeps what is done and leaves the rest where it is. */
     fun stopTransfer() = resumeTransfer(stops = true)
 
-    private fun resumeTransfer(stops: Boolean) {
+    /** Goes on with what anything but the user has interrupted. Returns whether a transfer is running now. */
+    suspend fun continueInterrupted(): Boolean {
+        isReady.await()
+        if (!_state.value.isExecuting) withContext(Dispatchers.Default) {
+            findUnfinishedTransfer()
+            goOnByItself()
+        }
+        return _state.value.let { it.isExecuting && it.canPause }
+    }
+
+    private fun goOnByItself() {
+        if (_state.value.unfinished?.goesOnByItself == true) resumeTransfer(stops = false, TransferRun.AUTOMATIC)
+    }
+
+    private fun resumeTransfer(stops: Boolean, run: TransferRun = TransferRun.USER) {
         val ops = fileSystem.transfers ?: return
         val unfinished = _state.value.unfinished ?: return
         val kind = when (unfinished.kind) {
@@ -1036,24 +1074,28 @@ class NameCraftController(
             TransferKind.UNDO -> null
         }
         launchWork(kind, unfinished.total, canPause = !stops, fallbackError = "The transfer failed") {
-            val (job, steps) = storage.readLeftoverLog(KEY_TRANSFER)?.let(TransferJournal::read) ?: return@launchWork findUnfinishedTransfer()
+            val record = storage.readLeftoverLog(KEY_TRANSFER)?.let(TransferJournal::read) ?: return@launchWork findUnfinishedTransfer()
             try {
-                ops.regainAccess(job.refs)
+                ops.regainAccess(record.job.refs)
             } catch (e: Throwable) {
                 if (!stops) throw e
             }
             val log = storage.openLog(KEY_TRANSFER, keep = true) ?: throw IllegalStateException(BatchStrings.NO_JOURNAL)
-            runTransfer(job, steps, ops, log, stops)
+            runTransfer(record.job, record, ops, log, stops) {
+                it.goOn(run)
+                // Whoever wants it to end does not want it to go on after a crash.
+                if (stops) it.pause()
+            }
         }
     }
 
     private suspend fun runTransfer(
         job: TransferJob,
-        steps: List<TransferStep?>?,
+        record: TransferRecord?,
         ops: TransferOperations,
         log: AppendLog,
         stops: Boolean = false,
-        prepare: suspend (TransferJournal) -> Unit = {},
+        prepare: suspend (TransferJournal) -> Unit,
     ) {
         var isClosed = false
         try {
@@ -1065,7 +1107,7 @@ class NameCraftController(
                 journal = journal,
                 states = fileSystem.fileChanges,
                 nowMillis = currentTimeMillis(),
-                earlier = steps,
+                earlier = record,
                 isPaused = { !stops && _state.value.isPausing },
                 onProgress = { done, all, part -> _state.update { it.copy(executionDone = done, executionTotal = all, executionPart = part) } },
             )
@@ -1086,6 +1128,7 @@ class NameCraftController(
                 } else log.close()
                 _state.update { it.copy(unfinished = null) }
             } else {
+                if (isPausedByUser) journal.pause()
                 _state.update {
                     it.copy(
                         activityLog = (result.logs + it.activityLog).take(MAX_LOG_ENTRIES),
@@ -1098,6 +1141,7 @@ class NameCraftController(
         } finally {
             if (!isClosed) runCatching { log.close() }
         }
+        if (!isClosed) findUnfinishedTransfer()
     }
 
     /** Hands a completed transfer over to the undo history. Returns whether that is stored. */
@@ -1124,26 +1168,35 @@ class NameCraftController(
 
     /** Looks for a transfer that a closed or crashed program has left, and offers to go on with it. */
     private suspend fun findUnfinishedTransfer() = recovery.withLock {
-        if (fileSystem.transfers == null) return@withLock
+        val transfers = fileSystem.transfers ?: return@withLock
         val lines = storage.readLeftoverLog(KEY_TRANSFER)
         if (lines == null) {
             _state.update { it.copy(unfinished = null) }
             return@withLock
         }
         val found = TransferJournal.read(lines)
-        val settled = found?.second?.count { it?.state?.isSettled == true } ?: 0
-        if (found != null && settled < found.first.entries.size) {
+        if (found != null && found.settled < found.job.entries.size) {
+            val goesOn = found.mayGoOnByItself && try {
+                transfers.hasAccess(found.job.refs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
             _state.update {
                 val reason = it.unfinished?.reason
-                it.copy(unfinished = UnfinishedTransfer(found.first.kind, settled, found.first.entries.size, found.first.destinationLabel, reason))
+                it.copy(
+                    unfinished = UnfinishedTransfer(
+                        found.job.kind, found.settled, found.job.entries.size, found.job.destinationLabel, reason, goesOn,
+                    ),
+                )
             }
             return@withLock
         }
         if (found != null) {
             // Only the undo history was still missing.
-            val (job, steps) = found
-            val result = TransferRunner(job, fileSystem.transfers!!, TransferJournal(NoLog), null, currentTimeMillis(), steps).result()
-            if (!concludeTransfer(job, result)) return@withLock
+            val result = TransferRunner(found.job, transfers, TransferJournal(NoLog), null, currentTimeMillis(), found).result()
+            if (!concludeTransfer(found.job, result)) return@withLock
         }
         storage.deleteLeftoverLog(KEY_TRANSFER)
         _state.update { it.copy(unfinished = null) }
@@ -1218,6 +1271,7 @@ class NameCraftController(
             )
         }
         if (!claimed) return
+        isPausedByUser = false
 
         scope.launch(NonCancellable + Dispatchers.Default) {
             try {
@@ -1259,6 +1313,8 @@ class NameCraftController(
             scope.launch {
                 details.clear()
                 schedulePreview(immediate = true)
+                // Not yet done when a transfer went on right at the start.
+                reopenLastFolder()
             }
         }
     }

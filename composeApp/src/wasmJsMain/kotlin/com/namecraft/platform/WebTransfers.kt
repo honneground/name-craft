@@ -106,6 +106,9 @@ private external fun jsOpenBoth(firstDir: JsAny, first: String, secondDir: JsAny
 )
 private external fun jsCompare(files: JsAny, at: Double, length: Int): Promise<JsNumber>
 
+@JsFun("async (handle) => await handle.queryPermission({ mode: 'readwrite' }) === 'granted'")
+private external fun jsIsAllowed(handle: JsAny): Promise<JsAny>
+
 /** Asks the user again unless the browser still remembers. Needs a click right before. */
 @JsFun(
     """async (handle) => {
@@ -136,6 +139,13 @@ internal class WebTransfers(private val folders: LocalFolders) : TransferOperati
 
     override suspend fun keepAccess(refs: List<String>) = browser {
         for (root in roots(refs)) folders.at(root)?.let { WebDatabase.put(WebDatabase.FOLDERS, root, it) }
+    }
+
+    override suspend fun hasAccess(refs: List<String>): Boolean = browser {
+        roots(refs).all { root ->
+            val handle = folders.at(root) ?: WebDatabase.get(WebDatabase.FOLDERS, root)
+            handle != null && jsIsAllowed(handle).await<JsAny>().toString() == "true"
+        }
     }
 
     override suspend fun regainAccess(refs: List<String>) = browser {
@@ -193,12 +203,12 @@ internal class WebTransfers(private val folders: LocalFolders) : TransferOperati
         }
     }
 
-    override suspend fun openComparison(firstRef: String, secondRef: String): Comparison = browser {
+    override suspend fun openComparison(firstRef: String, secondRef: String, offset: Long): Comparison = browser {
         val (firstFolder, first) = place(firstRef)
         val (secondFolder, second) = place(secondRef)
         val files = jsOpenBoth(firstFolder, first, secondFolder, second).await<JsAny>()
         object : Comparison {
-            private var at = 0L
+            private var at = offset
             override suspend fun next(length: Int): Int = browser {
                 jsCompare(files, at.toDouble(), length).await<JsNumber>().toInt().also { if (it > 0) at += it }
             }

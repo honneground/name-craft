@@ -125,6 +125,43 @@ enum class TransferState(val isSettled: Boolean = false) {
 @Serializable
 data class TransferStep(val entry: Int, val state: TransferState, val ref: String = "")
 
+/** How far a copy was found equal to its original. Holds as long as neither of them has changed. */
+@Serializable
+data class TransferCheck(val same: Long, val source: FileStamp, val copy: FileStamp)
+
+/** What the journal holds besides the steps. */
+@Serializable
+private data class TransferNote(
+    val run: TransferRun? = null,
+    /** The user wants it to rest until they say otherwise. */
+    val paused: Boolean = false,
+    val of: Int = -1,
+    val written: Long = 0,
+    val check: TransferCheck? = null,
+)
+
+/** Who had an interrupted transfer go on. */
+enum class TransferRun { USER, AUTOMATIC }
+
+/** What a journal says about an interrupted transfer. */
+class TransferRecord(
+    val job: TransferJob,
+    val steps: List<TransferStep?>,
+    val checks: Map<Int, TransferCheck>,
+    val isPaused: Boolean,
+    /** How often it went on by itself since anything was last achieved. */
+    val idleRuns: Int,
+) {
+    val settled get() = steps.count { it?.state?.isSettled == true }
+
+    /** Something that kills the program every time must not do so forever. */
+    val mayGoOnByItself get() = !isPaused && idleRuns < MAX_IDLE_RUNS
+
+    private companion object {
+        const val MAX_IDLE_RUNS = 3
+    }
+}
+
 /** Write-ahead record of a transfer: the job on the first line, then a line per step. */
 class TransferJournal(private val log: AppendLog) {
     suspend fun begin(job: TransferJob) = log.append(json.encodeToString(job), durable = true)
@@ -132,19 +169,52 @@ class TransferJournal(private val log: AppendLog) {
     /** Only [TransferState.WHOLE] has to outlive a power cut. The disk tells about everything else. */
     suspend fun mark(step: TransferStep) = log.append(json.encodeToString(step), durable = step.state == TransferState.WHOLE)
 
+    suspend fun goOn(run: TransferRun) = note(TransferNote(run = run))
+    suspend fun pause() = note(TransferNote(paused = true), durable = true)
+    suspend fun written(entry: Int, upTo: Long) = note(TransferNote(of = entry, written = upTo))
+    suspend fun checked(entry: Int, check: TransferCheck) = note(TransferNote(of = entry, check = check))
+
+    private suspend fun note(note: TransferNote, durable: Boolean = false) = log.append(json.encodeToString(note), durable)
+
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
 
+        // A line that was being written when the process died is of no use.
+        private inline fun <reified T> decode(line: String) = runCatching { json.decodeFromString<T>(line) }.getOrNull()
+
         /** Null when the journal ends before its first line does; nothing has happened then. */
-        fun read(lines: List<String>): Pair<TransferJob, List<TransferStep?>>? {
-            val job = lines.firstOrNull()?.let { runCatching { json.decodeFromString<TransferJob>(it) }.getOrNull() } ?: return null
+        fun read(lines: List<String>): TransferRecord? {
+            val job = lines.firstOrNull()?.let { decode<TransferJob>(it) } ?: return null
             val steps = MutableList<TransferStep?>(job.entries.size) { null }
+            val checks = HashMap<Int, TransferCheck>()
+            val written = HashMap<Int, Long>()
+            var isPaused = false
+            var idleRuns = 0
             for (line in lines.drop(1)) {
-                // A line that was being written when the process died is of no use.
-                val step = runCatching { json.decodeFromString<TransferStep>(line) }.getOrNull() ?: continue
-                if (step.entry in steps.indices) steps[step.entry] = step
+                val step = decode<TransferStep>(line)
+                if (step != null) {
+                    if (step.entry !in steps.indices) continue
+                    steps[step.entry] = step
+                    if (step.state.isSettled || step.state == TransferState.WHOLE || step.state == TransferState.THERE) idleRuns = 0
+                    continue
+                }
+                val note = decode<TransferNote>(line) ?: continue
+                if (note.run != null) {
+                    isPaused = false
+                    idleRuns = if (note.run == TransferRun.USER) 0 else idleRuns + 1
+                }
+                if (note.paused) isPaused = true
+                // Writing the same part once more is no progress.
+                if (note.written > (written[note.of] ?: 0)) {
+                    written[note.of] = note.written
+                    idleRuns = 0
+                }
+                if (note.check != null) {
+                    if (note.check.same > (checks[note.of]?.same ?: 0)) idleRuns = 0
+                    checks[note.of] = note.check
+                }
             }
-            return job to steps
+            return TransferRecord(job, steps, checks, isPaused, idleRuns)
         }
     }
 }

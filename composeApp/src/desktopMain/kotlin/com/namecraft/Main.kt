@@ -88,10 +88,10 @@ fun main() = application {
     var isDropTargetActive by remember { mutableStateOf(false) }
 
     // Closing ends the process, so let a running batch finish first. A transfer can take hours; it
-    // is paused and offers to go on at the next start.
+    // is interrupted and goes on at the next start.
     var closeRequested by remember { mutableStateOf(false) }
     LaunchedEffect(closeRequested, uiState.isExecuting) {
-        if (closeRequested) controller.pauseTransfer()
+        if (closeRequested) controller.interruptTransfer()
         if (closeRequested && !uiState.isExecuting) {
             saveWindow()
             controller.flush()

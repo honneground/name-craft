@@ -129,7 +129,7 @@ class DesktopTransfers(private val chooseFolder: suspend () -> Path?) : Transfer
         Unit
     }
 
-    override suspend fun openComparison(firstRef: String, secondRef: String): Comparison = disk(firstRef) {
+    override suspend fun openComparison(firstRef: String, secondRef: String, offset: Long): Comparison = disk(firstRef) {
         val first = FileChannel.open(it, StandardOpenOption.READ)
         val second = try {
             FileChannel.open(Paths.get(secondRef), StandardOpenOption.READ)
@@ -137,6 +137,8 @@ class DesktopTransfers(private val chooseFolder: suspend () -> Path?) : Transfer
             first.close()
             throw e
         }
+        first.position(offset)
+        second.position(offset)
         object : Comparison {
             private var a = ByteBuffer.allocateDirect(0)
             private var b = a

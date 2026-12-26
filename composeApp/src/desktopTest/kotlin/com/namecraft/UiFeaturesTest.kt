@@ -97,6 +97,7 @@ class UiFeaturesTest : UiRenderTest() {
         val log = storage.openLog("transfer_journal")!!
         TransferJournal(log).begin(job)
         repeat(12) { TransferJournal(log).mark(TransferStep(it, TransferState.DONE, "/b/$it")) }
+        TransferJournal(log).pause()
         log.close()
         val c = controller("left")
         withTimeout(5_000) { c.state.first { it.unfinished != null } }

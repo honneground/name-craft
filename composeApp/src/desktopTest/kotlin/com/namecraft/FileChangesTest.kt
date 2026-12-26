@@ -3,6 +3,7 @@ package com.namecraft
 import com.namecraft.engine.TransferJob
 import com.namecraft.engine.TransferJournal
 import com.namecraft.engine.TransferOperations
+import com.namecraft.engine.TransferRun
 import com.namecraft.engine.TransferState
 import com.namecraft.engine.TransferStep
 import com.namecraft.model.Destination
@@ -132,16 +133,20 @@ class FileChangesTest {
             override suspend fun pickDestination() = Destination(out.path, "out", namesIn(out.path)!!)
             override suspend fun moveDirectly(itemRef: String, itemFolderRef: String, folderRef: String, newName: String): String? {
                 delay(20)
+                if (--stepsToLive == 0) throw Error("process died")
                 return null
             }
         }
     }
 
+    /** How many files are left until everything breaks down; never for 0. */
+    private var stepsToLive = 0
+
     private fun slowController() = NameCraftController(scope, SlowDisk(), DesktopStorage(File(root, "config"))).apply {
         updateSettings { it.copy(allowTransfer = true) }
     }
 
-    private suspend fun pausedMove(): NameCraftController {
+    private suspend fun runningMove(): NameCraftController {
         create(*Array(20) { "f$it.txt" })
         val c = slowController()
         c.open()
@@ -150,12 +155,74 @@ class FileChangesTest {
         c.settled { it.activeTransfer != null && it.summary.changedCount == 20 }
         c.executeRename()
         withTimeout(10_000) { c.state.first { it.executionDone >= 5 } }
+        return c
+    }
+
+    private suspend fun pausedMove(): NameCraftController {
+        val c = runningMove()
         c.pauseTransfer()
         val paused = c.settled { it.unfinished != null }
         assertTrue(paused.unfinished!!.done in 5..19)
         assertFalse(paused.canExecute || paused.rulesApplied)
         assertEquals(20, files.list()!!.size + out.list()!!.count { it.startsWith("n_") })
         return c
+    }
+
+    private suspend fun everythingArrives(c: NameCraftController) {
+        withTimeout(10_000) { c.state.first { it.undoStack.isNotEmpty() && !it.isExecuting } }
+        assertEquals(null, c.state.value.unfinished)
+        assertEquals(20, out.list()!!.count { it.startsWith("n_") })
+        assertEquals(0, files.list()!!.size)
+    }
+
+    @Test
+    fun anInterruptedMoveGoesOnByItself() = runBlocking {
+        val c = runningMove()
+        c.interruptTransfer()
+        c.settled { it.unfinished != null }
+        assertTrue(c.continueInterrupted())
+        assertTrue(c.state.value.isExecuting)
+        everythingArrives(c)
+    }
+
+    @Test
+    fun aMoveGoesOnByItselfAfterACrash() = runBlocking {
+        stepsToLive = 9
+        val dead = runningMove()
+        dead.settled { it.unfinished != null }
+        assertTrue(files.list()!!.isNotEmpty())
+        everythingArrives(slowController())
+    }
+
+    @Test
+    fun whateverCrashesEveryTimeIsNotRepeatedForever() = runBlocking {
+        stepsToLive = 9
+        runningMove().settled { it.unfinished != null }
+        repeat(3) {
+            stepsToLive = 1
+            val c = slowController()
+            withTimeout(5_000) { c.state.first { it.statusBanner != null && !it.isExecuting } }
+        }
+        stepsToLive = 0
+        val c = slowController()
+        val found = withTimeout(5_000) { c.state.first { it.unfinished != null } }
+        assertFalse(found.unfinished!!.goesOnByItself)
+        assertFalse(c.continueInterrupted())
+        c.continueTransfer()
+        everythingArrives(c)
+    }
+
+    @Test
+    fun aStoppedMoveDoesNotGoOnAfterACrash() = runBlocking {
+        pausedMove()
+        val storage = DesktopStorage(File(root, "config"))
+        val log = storage.openLog("transfer_journal", keep = true)!!
+        TransferJournal(log).goOn(TransferRun.USER)
+        TransferJournal(log).pause()
+        log.close()
+        val c = slowController()
+        assertFalse(c.continueInterrupted())
+        assertFalse(c.state.value.unfinished!!.goesOnByItself)
     }
 
     @Test

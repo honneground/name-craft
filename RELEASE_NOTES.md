@@ -28,7 +28,8 @@ The Windows and Mac programs are not signed by a registered developer, so both s
 - The browser version renames files, not folders, and Undo works until the page is closed.
 - Changing dates or attributes works in the desktop versions only. Copies made on Android and in the browser get the current date.
 - Copying and moving in the browser needs Chrome, Edge or another Chromium browser on a computer. It takes time and space even within one drive.
-- Android may stop the app in the background. A transfer then goes on when you open it again and press Continue.
+- Android 15 and later lets an app work in the background for six hours a day. A longer transfer goes on in short stretches, or at full speed whenever you open the app.
+- After *Force stop* in the Android settings, or on phones that treat every swiped-away app like that, a transfer goes on when you open the app again.
 - There is no version for Macs with Intel processors, and none for iPhone and iPad.
 
 [Licenses of the software used](https://github.com/honneground/name-craft/blob/main/THIRD_PARTY.md)

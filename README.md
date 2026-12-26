@@ -50,7 +50,8 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - **Settings, general**: reopen the last folder, keep rules between sessions, remember the window size, and keep the window on top.
   - **Settings, advanced** (off until you switch them on)
     - Copy or move the files to another folder under their new names, on every platform. Nothing there is ever replaced, and moves can be undone.
-    - A transfer can be paused, and goes on where it stopped after a crash, a power cut or an unplugged drive. Every file is written under a temporary name, compared with its original byte by byte, and only then named; a moved original is deleted last. Within one drive the desktop and Android versions move files directly.
+    - A transfer can be paused, and goes on by itself where it stopped: after the app was closed, a crash, a power cut or a restart of the device. In a browser it may first ask for the folder again. Every file is written under a temporary name, compared with its original byte by byte, and only then named; a moved original is deleted last. Within one drive the desktop and Android versions move files directly.
+    - On Android it runs in the background, with its progress and a Pause button in a notification. If Android ends the app or the device restarts, it goes on without being opened; only after a *Force stop* it waits for that.
     - On Windows, macOS and Linux: change the modified date (date taken, date in the name, a fixed one, or a shift by hours), read-only, and on Windows the created date and the hidden attribute. Undo brings them back.
 - **Scope Control**
   - Recursive **Subfolders** scanning with progress reporting and cancellation.
@@ -139,7 +140,7 @@ Set `ANDROID_HOME` (or `sdk.dir` in `local.properties`) pointing to your Android
 
 ## CI / Pages / Release
 
-- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`. On Windows, macOS and Linux it runs all tests, builds the installer, installs it and starts the program. On Android 8 and 15 emulators it opens a folder, renames its files and undoes that, then moves files to another folder, kills the app halfway and lets it go on. It also makes the Kotlin/Wasm production build.
+- **CI** (`.github/workflows/ci.yml`): Runs on every push and pull request to `main`. On Windows, macOS and Linux it runs all tests, builds the installer, installs it and starts the program. On Android 8 and 15 emulators it opens a folder, renames its files and undoes that, then copies and moves files to another folder while the app is stopped, swiped away or killed and the device is restarted. It also makes the Kotlin/Wasm production build.
 - **Web PWA** (`.github/workflows/pages.yml`): Automatically builds and deploys the offline-capable Kotlin/Wasm Progressive Web App to GitHub Pages on every push to `main`.
 - **Release** (`.github/workflows/release.yml`): A `v*` tag builds the Windows, macOS, Linux, Android and web files, starts the programs, and leaves a draft release with `SHA256SUMS.txt` to be published by hand. The tag must match `appVersion` in `gradle.properties`, and the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS` secrets must be set. Started by hand from the Actions page, it does the same without making a release.
 

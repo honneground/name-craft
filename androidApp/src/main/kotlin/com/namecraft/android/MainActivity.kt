@@ -1,7 +1,6 @@
 package com.namecraft.android
 
 import android.Manifest
-import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,40 +14,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.AndroidViewModel
 import com.namecraft.App
-import com.namecraft.platform.AndroidFileSystemBridge
 import com.namecraft.platform.AndroidPickers
-import com.namecraft.platform.AndroidPlatformContext
-import com.namecraft.platform.AndroidStorage
-import com.namecraft.state.NameCraftController
 import com.namecraft.ui.theme.isDarkTheme
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
-
-/**
- * What must outlive the activity. Android recreates that one for a new window size, font size or
- * language, also while the folder picker is in front of it.
- */
-class NameCraftSession(application: Application) : AndroidViewModel(application) {
-    private val scope = MainScope()
-    val fileSystem = AndroidFileSystemBridge(application)
-    val controller: NameCraftController
-
-    init {
-        AndroidPlatformContext.init(application)
-        controller = NameCraftController(scope, fileSystem, AndroidStorage(application))
-    }
-
-    override fun onCleared() = scope.cancel()
-}
 
 /** Up to Android 9 the picker hides the internal storage, and with it most folders, unless asked to show it. */
 private class OpenFolder : ActivityResultContracts.OpenDocumentTree() {
@@ -58,7 +32,7 @@ private class OpenFolder : ActivityResultContracts.OpenDocumentTree() {
 }
 
 class MainActivity : ComponentActivity() {
-    private val session: NameCraftSession by viewModels()
+    private val session by lazy { NameCraftSession.of(this) }
     private val fileSystemBridge get() = session.fileSystem
     private val controller get() = session.controller
 
@@ -94,6 +68,28 @@ class MainActivity : ComponentActivity() {
         fileSystemBridge.deliverPermissionResult(allGranted)
     }
 
+    /** The transfer runs either way; without the permission it just does not show. */
+    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || session.hasAskedForNotifications) return
+        session.hasAskedForNotifications = true
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(permission)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        session.onShown()
+    }
+
+    override fun onStop() {
+        session.onHidden()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -113,6 +109,8 @@ class MainActivity : ComponentActivity() {
                 else SystemBarStyle.light(Color.TRANSPARENT, Color.argb(0x80, 0x1B, 0x1B, 0x1B))
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
+            val isTransferring = state.isExecuting && state.canPause
+            LaunchedEffect(isTransferring) { if (isTransferring) askForNotifications() }
             BackHandler(enabled = state.sidePanel != null) { controller.openPanel(null) }
             App(
                 controller = controller,
