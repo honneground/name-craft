@@ -217,9 +217,15 @@ shell("settings put system font_scale 1.0")
 time.sleep(4)
 
 
-# Moving to another folder, with the app killed in the middle.
+# Copying and moving to another folder, with the app killed in the middle.
+FROM, TO = "/sdcard/Documents/NcFrom", "/sdcard/Documents/NcTo"
+COUNT = 40
+
+
 def checksums(folder):
-    return {line.split()[1].split("/")[-1]: line.split()[0] for line in shell(f"md5sum {folder}/* 2>/dev/null", check=False).splitlines()}
+    """By name. The rules from above still apply, so that files arrive under new names."""
+    lines = shell(f"md5sum {folder}/* 2>/dev/null", check=False).splitlines()
+    return {line.split()[1].split("/")[-1]: line.split()[0] for line in lines}
 
 
 def scroll_to(label):
@@ -232,17 +238,68 @@ def scroll_to(label):
     fail(f"'{label}' is not on the screen")
 
 
-FROM, TO = "/sdcard/Documents/NcFrom", "/sdcard/Documents/NcTo"
-COUNT = 40
-shell(f"rm -rf {FROM} {TO}; mkdir -p {FROM} {TO}; echo theirs > {TO}/mine.txt")
+def interrupt(mode, before):
+    """Starts the batch, kills the app once some files are there, and lets it go on after a new start."""
+    shell(f"rm -rf {TO}; mkdir -p {TO}; echo theirs > {TO}/mine.txt")
+    mine = checksums(TO)
+    wanted = sorted([*before.values(), *mine.values()])
+    press("Open folder")
+    choose("NcFrom")
+    if find(lambda t: t.startswith("v1.bin")) is None:
+        fail("the files are not listed")
+    press("Rules")
+    tap(scroll_to(mode))
+    choose("NcTo")
+    snap(f"{mode}-destination")
+    press("Preview")
+    button = find(lambda t: t.startswith(f"{mode} {COUNT}"))
+    if button is None:
+        fail(f"the button does not offer to {mode.lower()} {COUNT} items")
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", button.get("bounds")))
+    # All in one shell command, since each call takes longer than several files do.
+    print(mode, "killed with", shell(
+        f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}; n=0; while [ $n -lt 2000 ]; do n=$((n+1)); "
+        f"if [ $(ls {TO} | wc -l) -ge 8 ]; then am force-stop {APP}; break; fi; done; ls {TO} | wc -l"
+    ).strip(), "files there")
+    left, there = checksums(FROM), checksums(TO)
+    parts = [name for name in there if name.startswith("__nc_part_")]
+    print("After the kill:", len(left), "here,", len(there), "there, of these in progress:", shell(f"ls -l {TO} | grep __nc_part_", check=False).strip() or "none")
+    if not set(before.values()) <= set(left.values()) | set(there.values()):
+        fail("a file is lost")
+    for name, checksum in there.items():
+        if name not in parts and checksum not in wanted:
+            fail(f"{name} is damaged")
+    if len(there) - len(parts) > COUNT:
+        fail("everything was done before the kill, so this checks nothing")
+
+    shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")
+    time.sleep(4)
+    press("Preview")
+    if find(lambda t: t == "Continue", 15) is None:
+        fail("the app does not offer to go on")
+    snap(f"{mode}-unfinished")
+    press("Continue")
+    for _ in range(60):
+        if find(lambda t: t == "Continue", 1) is None and sorted(checksums(TO).values()) == wanted:
+            break
+        time.sleep(1)
+    time.sleep(3)
+    snap(f"{mode}-continued")
+    if sorted(checksums(TO).values()) != wanted or not mine.items() <= checksums(TO).items():
+        fail(f"it did not end well: {files(TO)}")
+    if checksums(FROM) != (before if mode == "Copy" else {}):
+        fail(f"the originals are wrong: {files(FROM)}")
+    print(mode, "went on after the kill: all", COUNT, "files are there and unharmed")
+
+
+shell(f"rm -rf {FROM}; mkdir -p {FROM}")
 shell(f"for i in $(seq 1 {COUNT}); do dd if=/dev/urandom of={FROM}/v$i.bin bs=1048576 count=3 2>/dev/null; done")
-before = checksums(FROM)
-if len(before) != COUNT:
-    fail(f"only {len(before)} test files")
+originals = checksums(FROM)
+if len(originals) != COUNT:
+    fail(f"only {len(originals)} test files")
 press("More")
 press("Settings")
 press("Advanced")
-snap("advanced")
 switch = find(lambda t: t == "Copy or move to another folder")
 if switch is None:
     fail("there is no switch for transfers")
@@ -250,62 +307,17 @@ tap(switch)
 snap("switched")
 shell("input keyevent KEYCODE_BACK")
 time.sleep(1)
-press("Open folder")
-choose("NcFrom")
-if find(lambda t: t.startswith("v1.bin")) is None:
-    fail("the files to move are not listed")
-press("Rules")
-tap(scroll_to("Copy" if os.environ.get("NC_COPY") else "Move"))
-choose("NcTo")
-snap("destination")
-
-
-def start_and_kill(mode):
-    """Starts the batch, kills the app once some files are there, and checks what is left."""
-    press("Preview")
-    button = find(lambda t: t.startswith(f"{mode} {COUNT}"))
-    if button is None:
-        fail(f"the button does not offer to {mode.lower()} {COUNT} items")
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", button.get("bounds")))
-    # All in one shell command, since each call takes longer than several files do.
-    print(shell(
-        f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}; n=0; while [ $n -lt 2000 ]; do n=$((n+1)); "
-        f"if [ $(ls {TO} | wc -l) -ge 8 ]; then am force-stop {APP}; break; fi; done; ls {TO} | wc -l"
-    ).strip(), "files there when the app was killed")
-    left, there = checksums(FROM), checksums(TO)
-    print("After the kill:", len(left), "here,", len(there), "there")
-    everything = set(left.values()) | set(there.values())
-    if not set(before.values()) <= everything:
-        fail("a file is lost")
-    for name, checksum in there.items():
-        if name != "mine.txt" and not name.startswith("__nc_part_") and before.get(name) != checksum:
-            fail(f"{name} is damaged")
-    if mode == "Move" and not left:
-        print("NOTE: everything had moved before the kill")
-    return left, there
-
-
-start_and_kill("Copy" if os.environ.get("NC_COPY") else "Move")
-shell(f"am start -W -n {APP}/com.namecraft.android.MainActivity")
-time.sleep(4)
-if find(lambda t: t == "Continue", 15) is None:
-    press("Preview")
-snap("unfinished")
-if find(lambda t: t == "Continue", 5) is not None:
-    press("Continue")
-for _ in range(60):
-    there = checksums(TO)
-    if set(before) <= set(there) and find(lambda t: t == "Continue", 1) is None:
+interrupt("Copy", originals)
+interrupt("Move", originals)
+press("Undo")
+for _ in range(40):
+    if checksums(FROM) == originals:
         break
     time.sleep(1)
-time.sleep(3)
-there, left = checksums(TO), checksums(FROM)
-snap("continued")
-if any(there.get(name) != checksum for name, checksum in before.items()) or set(there) != set(before) | {"mine.txt"}:
-    fail(f"the move did not end well: {sorted(there)}")
-if (left != before) if os.environ.get("NC_COPY") else left:
-    fail(f"the originals are wrong: {sorted(left)}")
-print("Went on after the kill: all", len(before), "files are there")
+snap("moved-back")
+if checksums(FROM) != originals or files(TO) != ["mine.txt"]:
+    fail(f"undo did not bring all back: {files(FROM)}, {files(TO)}")
+print("Undo moved all back")
 if not shell(f"pidof {APP}", check=False).strip():
     fail("the app is not running any more")
 shell(f"am force-stop {APP}")
