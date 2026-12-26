@@ -318,6 +318,23 @@ if len(originals) != COUNT:
     fail(f"only {len(originals)} test files")
 press("More")
 press("Settings")
+
+# Whatever GitHub says will do, as long as the app gets to hear it.
+press("General")
+tap(scroll_to("Check now"))
+ANSWERS = ("This is the latest version", "No version has been published yet", "Later", "Too many requests from this network. Try again in an hour.")
+for attempt in range(3):
+    answer = find(lambda t: t in ANSWERS or t.startswith("No answer") or t.startswith("The answer"), 25)
+    text = "nothing" if answer is None else answer.get("text")
+    print("Check for updates:", text)
+    if text in ANSWERS:
+        break
+    press("Check again")
+else:
+    fail("the check for updates does not get through")
+snap("updates")
+if text == "Later":
+    tap(answer)
 press("Advanced")
 switch = find(lambda t: t == "Copy or move to another folder")
 if switch is None:
