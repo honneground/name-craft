@@ -1028,7 +1028,7 @@ class NameCraftController(
             findUnfinishedTransfer()
             if (_state.value.unfinished != null) return@launchWork showBanner(BatchStrings.UNFINISHED_FIRST)
             val job = plan()
-            val log = storage.openLog(KEY_TRANSFER) ?: throw IllegalStateException(BatchStrings.NO_JOURNAL)
+            val log = openLog(KEY_TRANSFER) ?: throw IllegalStateException(BatchStrings.NO_JOURNAL)
             runTransfer(job, null, ops, log) {
                 ops.keepAccess(job.refs)
                 it.begin(job)
@@ -1074,13 +1074,13 @@ class NameCraftController(
             TransferKind.UNDO -> null
         }
         launchWork(kind, unfinished.total, canPause = !stops, fallbackError = "The transfer failed") {
-            val record = storage.readLeftoverLog(KEY_TRANSFER)?.let(TransferJournal::read) ?: return@launchWork findUnfinishedTransfer()
+            val record = recovery.withLock { storage.readLeftoverLog(KEY_TRANSFER) }?.let(TransferJournal::read) ?: return@launchWork findUnfinishedTransfer()
             try {
                 ops.regainAccess(record.job.refs)
             } catch (e: Throwable) {
                 if (!stops) throw e
             }
-            val log = storage.openLog(KEY_TRANSFER, keep = true) ?: throw IllegalStateException(BatchStrings.NO_JOURNAL)
+            val log = openLog(KEY_TRANSFER, keep = true) ?: throw IllegalStateException(BatchStrings.NO_JOURNAL)
             runTransfer(record.job, record, ops, log, stops) {
                 it.goOn(run)
                 // Whoever wants it to end does not want it to go on after a crash.
@@ -1202,6 +1202,9 @@ class NameCraftController(
         _state.update { it.copy(unfinished = null) }
     }
 
+    /** Waits for whoever is just looking into the journal, which would seem like another window using it. */
+    private suspend fun openLog(key: String, keep: Boolean = false) = recovery.withLock { storage.openLog(key, keep) }
+
     private object NoLog : AppendLog {
         override suspend fun append(line: String, durable: Boolean) = Unit
         override suspend fun close() = Unit
@@ -1246,7 +1249,7 @@ class NameCraftController(
     ) = launchWork(kind, total, canPause = false, fallbackError) {
         recoverInterruptedBatch()
         // Files in a browser cannot be found again once the page is closed.
-        val log = if (fileSystem.info.isDemoSandbox) null else storage.openLog(KEY_JOURNAL)
+        val log = if (fileSystem.info.isDemoSandbox) null else openLog(KEY_JOURNAL)
         var isStored = false
         try {
             run(log?.let(::LogRenameJournal) ?: RenameJournal.None) { done, all ->

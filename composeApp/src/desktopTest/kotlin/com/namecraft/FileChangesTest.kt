@@ -12,14 +12,18 @@ import com.namecraft.model.FileState
 import com.namecraft.model.SortKey
 import com.namecraft.model.TimeSource
 import com.namecraft.model.TransferMode
+import com.namecraft.platform.AppendLog
 import com.namecraft.platform.DesktopFileSystem
 import com.namecraft.platform.DesktopStorage
+import com.namecraft.platform.LogBusyException
 import com.namecraft.platform.PlatformFileSystem
+import com.namecraft.platform.PlatformStorage
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -102,6 +107,39 @@ class FileChangesTest {
         // Again: the names are taken now.
         c.reapplyRules()
         assertEquals(2, c.settled { !it.rulesApplied }.summary.blockingCount)
+    }
+
+    /** Looking for something left behind takes a while, and nobody else gets at the journal meanwhile. */
+    private inner class SlowStorage(private val real: DesktopStorage) : PlatformStorage by real {
+        private val busy = ConcurrentHashMap.newKeySet<String>()
+
+        override suspend fun readLeftoverLog(key: String): List<String>? {
+            if (!busy.add(key)) return null
+            delay(150)
+            return real.readLeftoverLog(key).also { busy -= key }
+        }
+
+        override suspend fun openLog(key: String, keep: Boolean): AppendLog? {
+            delay(50)
+            if (key in busy) throw LogBusyException()
+            return real.openLog(key, keep)
+        }
+    }
+
+    @Test
+    fun aCopyRightAfterTheStartIsNotTurnedAway() = runBlocking {
+        create("a.txt", "b.txt")
+        val c = NameCraftController(scope, Disk(), SlowStorage(DesktopStorage(File(root, "config"))))
+        c.updateSettings { it.copy(allowTransfer = true) }
+        c.open()
+        c.setTransferMode(TransferMode.COPY)
+        c.settled { it.activeTransfer != null && it.summary.changedCount == 2 }
+        c.executeRename()
+        // As Android does whenever the app comes to the front.
+        repeat(5) { scope.launch { c.continueInterrupted() } }
+        val done = c.settled { it.statusBanner != null }
+        assertEquals("Copied 2 items", done.statusBanner)
+        assertEquals(2, out.list()!!.size)
     }
 
     @Test
