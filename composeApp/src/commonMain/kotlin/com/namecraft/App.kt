@@ -108,6 +108,9 @@ fun App(
     val strings = EnglishStrings
     val snackbar = remember { SnackbarHostState() }
     var compactTab by remember { mutableStateOf(0) }
+    // A transfer may go on, or wait for an answer, right after the start. Both show in the preview.
+    val hasTransfer = state.unfinished != null || (state.isExecuting && state.canPause)
+    LaunchedEffect(hasTransfer) { if (hasTransfer) compactTab = 1 }
     // Whoever opens a folder wants to see what is in it.
     LaunchedEffect(state.rootRef) { if (state.rootRef != null && !state.platformInfo.isDemoSandbox) compactTab = 1 }
 

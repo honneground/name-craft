@@ -83,7 +83,8 @@ def press(label, seconds=40):
 
 
 def files(folder=None):
-    return sorted(shell(f"ls {folder or FOLDER}").split())
+    # A file may get another name while they are being listed, which "ls" takes for an error.
+    return sorted(shell(f"ls {folder or FOLDER} 2>/dev/null", check=False).split())
 
 
 def expect(names):
@@ -350,10 +351,10 @@ if "TransferService" not in service or "isForeground=true" not in service:
     fail(f"no service keeps the app alive: {service[:1500]}")
 if f"pkg={APP}" not in shell("dumpsys notification", check=False):
     fail("there is no notification")
-shell("cmd statusbar expand-notifications", check=False)
+shell("input swipe 540 5 540 1500 300")
 time.sleep(1.5)
 snap("notification")
-shell("cmd statusbar collapse", check=False)
+shell("input keyevent KEYCODE_BACK")
 stacks = shell("am stack list", check=False)
 block = next((part for part in re.split(r"(?m)^(?=\S*(?:Stack|Task) id=)", stacks) if APP in part), "")
 number = re.search(r"id=(\d+)", block)
@@ -372,6 +373,23 @@ if not arrives("Process killed, came back by itself", 100, required=False):
     print(shell(f"cmd jobscheduler run -f {APP} 1 2>&1", check=False).strip())
     arrives("Process killed, continued by the job", 120)
 snap("killed-done")
+
+# Android 15 and later: the six hours for the service are over, and then the minutes for the job.
+if int(shell("getprop ro.build.version.sdk")) >= 35:
+    shell("device_config put activity_manager data_sync_fgs_timeout_duration 3000")
+    start("Copy", "input keyevent KEYCODE_HOME")
+    for command in ("is used up", "Job 2: going on"):
+        for _ in range(40):
+            if command in adb("logcat", "-d", "-s", "NameCraft", check=False):
+                break
+            time.sleep(0.5)
+        else:
+            app_log()
+            fail(f"the log never said '{command}'")
+    print("Stopping the job:", shell(f"cmd jobscheduler timeout {APP} 2>&1", check=False).strip())
+    check_middle()
+    arrives("Out of time, continued by jobs", 150)
+    shell("device_config delete activity_manager data_sync_fgs_timeout_duration")
 
 # The device restarts, and nobody opens the app.
 start("Copy", "sync; input keyevent KEYCODE_HOME")

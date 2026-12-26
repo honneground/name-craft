@@ -108,7 +108,8 @@ class UiFeaturesTest : UiRenderTest() {
         assertEquals(12, c.state.value.unfinished?.done)
         assertFalse(c.state.value.canExecute)
         render("unfinished", c)
-        render("unfinished-narrow", c, width = 400, height = 780, clicks = listOf(Offset(300f, 740f)))
+        // The narrow window opens where the card is.
+        render("unfinished-narrow", c, width = 400, height = 780)
         c.setThemeMode(ThemeMode.DARK)
         render("unfinished-dark", c)
     }
