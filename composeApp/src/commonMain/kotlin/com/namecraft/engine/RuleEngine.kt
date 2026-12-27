@@ -15,6 +15,7 @@ import com.namecraft.model.NumberScope
 import com.namecraft.model.NumberStyle
 import com.namecraft.model.NumberingRule
 import com.namecraft.model.PartRule
+import com.namecraft.model.ScriptRule
 import com.namecraft.model.RegexRule
 import com.namecraft.model.RemoveMode
 import com.namecraft.model.RemoveRule
@@ -94,6 +95,7 @@ object RuleEngine {
         private val activeRules: List<RenameRule>,
         private val compiledRegexes: List<CompiledRegex?>,
     ) {
+        private val scripts = activeRules.map { if (it is ScriptRule && it.source.isNotBlank()) NameScript(it.source) else null }
         private val exceptions = activeRules.map { if (it is CaseRule) TextTools.wordList(it.exceptions) else emptyList() }
 
         /** [index] counts the items of the batch, [folderIndex] those in the same folder. */
@@ -117,6 +119,15 @@ object RuleEngine {
                         before = whole.substring(0, start)
                         stem = whole.substring(start, end)
                         after = whole.substring(end)
+                    }
+
+                    is ScriptRule -> {
+                        val script = scripts[position] ?: continue
+                        val result = script.run(stem, ext, item, index, folderIndex)
+                        result.onSuccess { stem = it }.onFailure {
+                            val found = issues ?: mutableListOf<ValidationIssue>().also { issues = it }
+                            found.add(ValidationIssue(IssueSeverity.BLOCKING, IssueCode.INVALID_SCRIPT, "JavaScript: ${it.message}"))
+                        }
                     }
 
                     is ReplaceRule -> {

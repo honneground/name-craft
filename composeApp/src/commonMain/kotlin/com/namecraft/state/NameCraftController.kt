@@ -41,6 +41,7 @@ import com.namecraft.model.LogLevel
 import com.namecraft.model.NumberScope
 import com.namecraft.model.NumberingRule
 import com.namecraft.model.PartRule
+import com.namecraft.model.ScriptRule
 import com.namecraft.model.PresetBundle
 import com.namecraft.model.PreviewItem
 import com.namecraft.model.PreviewSummary
@@ -111,6 +112,7 @@ enum class RuleKind {
     EXTENSION,
     TRIM_CLEAN,
     PART,
+    SCRIPT,
 }
 
 /** What slides in from the right, one at a time. */
@@ -814,6 +816,7 @@ class NameCraftController(
             RuleKind.EXTENSION -> ExtensionRule(id = id)
             RuleKind.TRIM_CLEAN -> TrimCleanRule(id = id)
             RuleKind.PART -> PartRule(id = id)
+            RuleKind.SCRIPT -> ScriptRule(id = id)
         }
         _state.update { it.copy(advancedRules = it.advancedRules + newRule, rulesApplied = false) }
         schedulePreview(immediate = true)

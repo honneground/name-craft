@@ -226,6 +226,15 @@ data class PartRule(
 ) : RenameRule
 
 @Serializable
+@SerialName("script")
+data class ScriptRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val source: String = "",
+) : RenameRule
+
+@Serializable
 data class SimpleConfig(
     /** Replaces the whole name when set; the rest builds on it. */
     val newName: String = "",
@@ -320,6 +329,7 @@ fun RenameRule.withEnabled(enabled: Boolean): RenameRule = when (this) {
     is ExtensionRule -> copy(enabled = enabled)
     is TrimCleanRule -> copy(enabled = enabled)
     is PartRule -> copy(enabled = enabled)
+    is ScriptRule -> copy(enabled = enabled)
 }
 
 fun RenameRule.withCollapsed(collapsed: Boolean): RenameRule = when (this) {
@@ -332,6 +342,7 @@ fun RenameRule.withCollapsed(collapsed: Boolean): RenameRule = when (this) {
     is ExtensionRule -> copy(collapsed = collapsed)
     is TrimCleanRule -> copy(collapsed = collapsed)
     is PartRule -> copy(collapsed = collapsed)
+    is ScriptRule -> copy(collapsed = collapsed)
 }
 
 fun RenameRule.withId(id: String): RenameRule = when (this) {
@@ -344,4 +355,5 @@ fun RenameRule.withId(id: String): RenameRule = when (this) {
     is ExtensionRule -> copy(id = id)
     is TrimCleanRule -> copy(id = id)
     is PartRule -> copy(id = id)
+    is ScriptRule -> copy(id = id)
 }

@@ -27,6 +27,7 @@ enum class IssueCode {
     NAME_TOO_LONG,
     EXTENSION_CHANGED,
     INVALID_REGEX,
+    INVALID_SCRIPT,
     DETAIL_MISSING,
     FOLDER_IN_THE_WAY,
 }

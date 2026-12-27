@@ -23,6 +23,9 @@ object RuleStrings {
     const val EXCEPTIONS = "Words with a spelling of their own"
     const val EXCEPTIONS_EXAMPLE = "USA, iPhone, of"
 
+    const val SCRIPT = "JavaScript"
+    const val SCRIPT_HINT = "Return the new name without its extension. Use name, ext, parent, n (from 1) or index (from 0)."
+    const val SCRIPT_LIMITS = "JavaScript subset with text, numbers and conditions. No loops, files or network."
     const val PART = "Only a part"
     const val PART_POSITIONS = "Positions"
     const val PART_BETWEEN = "Between texts"

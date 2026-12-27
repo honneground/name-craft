@@ -9,7 +9,10 @@ import com.namecraft.engine.TransferState
 import com.namecraft.engine.TransferStep
 import com.namecraft.engine.UpdateStatus
 import com.namecraft.model.EditorMode
+import com.namecraft.model.FolderPlan
 import com.namecraft.model.InsertRule
+import com.namecraft.model.TransferMode
+import com.namecraft.model.ScriptRule
 import com.namecraft.model.ThemeMode
 import com.namecraft.model.TimeSource
 import com.namecraft.platform.DesktopFileSystem
@@ -158,6 +161,29 @@ class UiFeaturesTest : UiRenderTest() {
         render("extra-advanced", c, height = 1300)
         c.setThemeMode(ThemeMode.DARK)
         render("extra-advanced-dark", c, height = 1300)
+    }
+
+    @Test
+    fun sortingIntoNewFoldersShowsTheDestination() = runBlocking {
+        val c = controller("sort")
+        val folder = File(root, "Pictures").apply { mkdir() }
+        File(folder, "Trip.jpg").writeText("photo")
+        c.setThemeMode(ThemeMode.LIGHT)
+        c.updateSettings { it.copy(allowTransfer = true) }
+        c.setEditorMode(EditorMode.ADVANCED)
+        c.loadSource { recursive, progress -> DesktopFileSystem().loadDroppedFiles(listOf(folder), recursive, progress) }
+        withTimeout(10_000) { c.state.first { it.rootRef != null && !it.isScanning } }
+        c.pickDestination(opened = true)
+        withTimeout(10_000) { c.state.first { it.transfer.destination != null } }
+        c.setTransferMode(TransferMode.MOVE)
+        c.setFolderPlan(FolderPlan.TEMPLATE)
+        c.setFolderTemplate("{ext}/{name:1}")
+        c.settle()
+        render("new-folders", c, height = 1000)
+        c.addRule(RuleKind.SCRIPT)
+        c.updateRule((c.state.value.advancedRules.single() as ScriptRule).copy(source = """return n + "_" + name.trim()"""))
+        c.settle()
+        render("script", c, height = 1200)
     }
 
     @Test

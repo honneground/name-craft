@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.namecraft.engine.DEFAULT_DATE_FORMAT
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.DateParts
+import com.namecraft.engine.NameScript
 import com.namecraft.engine.RuleEngine
 import com.namecraft.i18n.AppStrings
 import com.namecraft.i18n.LocalAppStrings
@@ -70,6 +71,7 @@ import com.namecraft.model.NumberStyle
 import com.namecraft.model.NumberingRule
 import com.namecraft.model.PartMode
 import com.namecraft.model.PartRule
+import com.namecraft.model.ScriptRule
 import com.namecraft.model.RegexRule
 import com.namecraft.model.RemoveMode
 import com.namecraft.model.RemoveRule
@@ -201,6 +203,7 @@ private fun AppStrings.nameOf(kind: RuleKind) = when (kind) {
     RuleKind.EXTENSION -> ruleExtension
     RuleKind.TRIM_CLEAN -> ruleTrimClean
     RuleKind.PART -> RuleStrings.PART
+    RuleKind.SCRIPT -> RuleStrings.SCRIPT
 }
 
 @Composable
@@ -336,6 +339,7 @@ private fun RuleCard(
         is ExtensionRule -> s.ruleExtension
         is TrimCleanRule -> s.ruleTrimClean
         is PartRule -> RuleStrings.PART
+        is ScriptRule -> RuleStrings.SCRIPT
     }
     val summary = if (rule.collapsed) ruleSummary(rule) else ""
 
@@ -396,6 +400,7 @@ private fun RuleCard(
                     is ExtensionRule -> ExtensionRuleEditor(rule, onUpdate)
                     is TrimCleanRule -> TrimCleanRuleEditor(rule, onUpdate)
                     is PartRule -> PartRuleEditor(rule, onUpdate)
+                    is ScriptRule -> ScriptRuleEditor(rule, onUpdate)
                 }
             }
         }
@@ -429,6 +434,7 @@ private fun ruleSummary(rule: RenameRule): String = when (rule) {
         if (rule.removeAccents) add("accents")
         if (rule.removeIllegalChars) add("illegal")
     }.joinToString(", ")
+    is ScriptRule -> rule.source.trim().substringBefore('\n')
     is PartRule -> when (rule.mode) {
         PartMode.WHOLE -> RuleStrings.PART_WHOLE.lowercase()
         PartMode.POSITIONS -> "${rule.start} to ${if (rule.end == 0) "end" else "${rule.end}"}"
@@ -488,6 +494,23 @@ private fun ReplaceRuleEditor(rule: ReplaceRule, onUpdate: (RenameRule) -> Unit)
             onCheckedChange = { onUpdate(rule.copy(replaceAll = it)) },
         )
     }
+}
+
+@Composable
+private fun ScriptRuleEditor(rule: ScriptRule, onUpdate: (RenameRule) -> Unit) {
+    val error = remember(rule.source) { NameScript(rule.source).error }
+    HintText(RuleStrings.SCRIPT_HINT)
+    AppTextField(
+        value = rule.source,
+        onValueChange = { onUpdate(rule.copy(source = it)) },
+        placeholder = """return n + "_" + name.trim()""",
+        singleLine = false,
+        minLines = 3,
+        isError = error != null,
+        fontFamily = FontFamily.Monospace,
+    )
+    if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    HintText(RuleStrings.SCRIPT_LIMITS)
 }
 
 @Composable
