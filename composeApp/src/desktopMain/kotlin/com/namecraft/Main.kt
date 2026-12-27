@@ -38,6 +38,7 @@ import com.namecraft.state.SidePanel
 import com.namecraft.ui.theme.colorSchemeFor
 import com.namecraft.ui.theme.isDarkTheme
 import java.awt.Color
+import java.awt.Desktop
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import java.awt.datatransfer.DataFlavor
@@ -49,7 +50,7 @@ import java.awt.dnd.DropTargetDropEvent
 import java.awt.dnd.DropTargetEvent
 import java.io.File
 
-fun main() = application {
+fun main(args: Array<String>) = application {
     val scope = rememberCoroutineScope()
     val desktopFs = remember { DesktopFileSystem() }
     val storage = remember { DesktopStorage() }
@@ -62,6 +63,9 @@ fun main() = application {
             fileSystem = desktopFs,
             storage = storage,
             updateSource = source,
+            initialSource = if (args.isEmpty()) null else { recursive, progress ->
+                desktopFs.loadDroppedFiles(args.map(::File), recursive, progress)
+            },
             updateInstaller = DesktopUpdateInstaller(directory, UpdateDownload(directory, source)),
         )
     }
@@ -170,6 +174,15 @@ fun main() = application {
         }
 
         DisposableEffect(window) {
+            val finder = if (System.getProperty("os.name").startsWith("Mac") && Desktop.isDesktopSupported()) {
+                Desktop.getDesktop().takeIf { it.isSupported(Desktop.Action.APP_OPEN_FILE) }
+            } else null
+            finder?.setOpenFileHandler { event ->
+                controller.loadSource { recursive, progress ->
+                    desktopFs.loadDroppedFiles(event.files, recursive, progress)
+                }
+                window.toFront()
+            }
             window.minimumSize = Dimension(480, 420)
 
             val dropTarget = DropTarget(
@@ -210,6 +223,7 @@ fun main() = application {
             )
             window.dropTarget = dropTarget
             onDispose {
+                finder?.setOpenFileHandler(null)
                 window.dropTarget = null
             }
         }

@@ -13,6 +13,12 @@ enum class PlatformKind {
     WEB,
 }
 
+/** An optional per-user integration. Its state belongs to the file manager, outside app preferences. */
+interface FolderMenu {
+    suspend fun enabled(): Boolean
+    suspend fun setEnabled(enabled: Boolean)
+}
+
 data class PlatformInfo(
     val kind: PlatformKind,
     val name: String,
@@ -28,6 +34,7 @@ data class PlatformInfo(
     /** Whether files can go to another folder. */
     val canTransfer: Boolean = false,
     val canChangeWindowsAttributes: Boolean = false,
+    val folderMenu: FolderMenu? = null,
 )
 
 data class PickedSource(

@@ -282,6 +282,7 @@ class NameCraftController(
     private val storage: PlatformStorage,
     updateSource: UpdateSource = UpdateSource(),
     updateInstaller: UpdateInstaller? = null,
+    initialSource: (suspend (Boolean, (Int) -> Unit) -> PickedSource?)? = null,
     httpGet: suspend (url: String) -> HttpReply = { com.namecraft.platform.httpGet(it) },
 ) {
     val fileSystem = FilesWithSamples(fileSystem)
@@ -313,6 +314,7 @@ class NameCraftController(
     @Volatile
     private var scanGeneration = 0
     private var scanJob: Job? = null
+    private var requestedSource = initialSource
     private var subfoldersBeforeRescan: Boolean? = null
     private var previewJob: Job? = null
     private var sessionJob: Job? = null
@@ -338,7 +340,7 @@ class NameCraftController(
                     recoverInterruptedBatch()
                     lookForTransfer()
                 }
-                reopenLastFolder()
+                openAtStartup()
             }
         }
     }
@@ -607,9 +609,19 @@ class NameCraftController(
         storage.writeText(KEY_SESSION, json.encodeToString(session))
     }
 
-    private fun reopenLastFolder() {
+    private fun openAtStartup() {
         val snapshot = _state.value
-        if (!snapshot.settings.reopenLastFolder || snapshot.rootRef != null || snapshot.isScanning) return
+        if (snapshot.isExecuting) return
+        val requested = requestedSource
+        requestedSource = null
+        if (snapshot.rootRef != null || snapshot.isScanning) return
+        if (requested != null) {
+            launchScan("Failed to open the folder", keepBanner = true) { progress ->
+                requested(snapshot.includeSubfolders, progress)
+            }
+            return
+        }
+        if (!snapshot.settings.reopenLastFolder) return
         val session = readSession() ?: return
         val rootRef = session.rootRef ?: return
         // Startup may just have offered to restore an interrupted batch; keep that message.
@@ -1410,7 +1422,7 @@ class NameCraftController(
                 hashes.clear()
                 schedulePreview(immediate = true)
                 // Not yet done when a transfer went on right at the start.
-                reopenLastFolder()
+                openAtStartup()
             }
         }
     }
@@ -1558,9 +1570,9 @@ class NameCraftController(
             var destination = snap.activeTransfer
             var output = compute(destination)
             val unseen = if (destination == null) emptyList()
-            else output.allItems.map { it.folder }.distinct().filter { it.isNotEmpty() && it.lowercase() !in destination!!.takenBelow }
+            else output.allItems.map { it.folder }.distinct().filter { it.isNotEmpty() && it.lowercase() !in destination.takenBelow }
             if (destination != null && unseen.isNotEmpty()) {
-                val names = withContext(Dispatchers.Default) { TargetFolders.look(destination!!, unseen, fileSystem.transfers!!) }
+                val names = withContext(Dispatchers.Default) { TargetFolders.look(destination, unseen, fileSystem.transfers!!) }
                 destination = destination.copy(takenBelow = destination.takenBelow + names)
                 output = compute(destination)
             }

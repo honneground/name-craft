@@ -176,6 +176,18 @@ compose.desktop {
             macOS {
                 iconFile.set(project.file("icons/icon.icns"))
                 bundleID = "com.namecraft.app"
+                infoPlist {
+                    // Finder can pass folders to the app without making it their default handler.
+                    extraKeysRawXml = """
+                        <key>CFBundleDocumentTypes</key>
+                        <array><dict>
+                            <key>CFBundleTypeName</key><string>Folder</string>
+                            <key>CFBundleTypeRole</key><string>Editor</string>
+                            <key>LSHandlerRank</key><string>Alternate</string>
+                            <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+                        </dict></array>
+                    """.trimIndent()
+                }
                 // The packaging tool refuses versions below 1 on a Mac. The task below puts the real one in.
                 if (appVersion.startsWith("0.")) packageVersion = "1.0.0"
             }

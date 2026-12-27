@@ -96,6 +96,7 @@ class DesktopFileSystem : PlatformFileSystem {
         canChangeFiles = true,
         canTransfer = true,
         canChangeWindowsAttributes = isWindows,
+        folderMenu = desktopFolderMenu(),
     )
 
     override val renameOperations: RenameOperations = DesktopRenameOperations()

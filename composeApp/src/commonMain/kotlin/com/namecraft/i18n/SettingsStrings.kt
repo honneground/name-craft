@@ -126,6 +126,9 @@ object SettingsStrings {
 
     const val REOPEN = "Open the last folder at startup"
     const val RESTORE_RULES = "Keep my rules between sessions"
+    const val MENU = "Open folders with Name Craft"
+    const val MENU_HINT = "Add Name Craft to the folder’s right-click menu. Turn this off before moving or removing the app."
+    const val MENU_FAILURE = "Could not read or change the folder menu. Check your permissions."
     const val ON_TOP = "Keep the window on top"
     const val REMEMBER_WINDOW = "Remember the window size"
 }

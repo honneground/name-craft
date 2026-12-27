@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -20,9 +23,11 @@ import com.namecraft.model.AppSettings
 import com.namecraft.model.CopySuffixStyle
 import com.namecraft.model.SortKey
 import com.namecraft.model.TakenNamePolicy
+import com.namecraft.platform.FolderMenu
 import com.namecraft.platform.PlatformInfo
 import com.namecraft.platform.PlatformKind
 import com.namecraft.ui.theme.LocalUi
+import kotlinx.coroutines.launch
 
 enum class SettingsTab(val title: String) {
     RENAMING(SettingsStrings.RENAMING),
@@ -165,6 +170,7 @@ private fun GeneralPage(
             SwitchSetting(SettingsStrings.REMEMBER_WINDOW, null, settings.rememberWindow) { v ->
                 onChange { it.copy(rememberWindow = v) }
             }
+            platform.folderMenu?.let { FolderMenuSetting(it) }
             SwitchSetting(SettingsStrings.ON_TOP, null, settings.alwaysOnTop) { v -> onChange { it.copy(alwaysOnTop = v) } }
         }
     }
@@ -187,6 +193,28 @@ private fun GeneralPage(
         }
     }
     RestoreDefaults(SettingsStrings.RESET_TITLE, SettingsStrings.RESET_BODY, onReset)
+}
+
+@Composable
+private fun FolderMenuSetting(menu: FolderMenu) {
+    var enabled by remember(menu) { mutableStateOf<Boolean?>(null) }
+    var error by remember(menu) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    suspend fun refresh(change: Boolean? = null) {
+        enabled = null
+        error = false
+        if (change != null) runCatching { menu.setEnabled(change) }.onFailure { error = true }
+        enabled = runCatching { menu.enabled() }.onFailure { error = true }.getOrNull()
+        if (change != null && change != enabled) error = true
+    }
+    LaunchedEffect(menu) { refresh() }
+    val value = enabled
+    val hint = if (error) SettingsStrings.MENU_FAILURE else SettingsStrings.MENU_HINT
+    if (value == null) {
+        Segment(Modifier) { SettingLabel(SettingsStrings.MENU, hint, Modifier.weight(1f)) }
+    } else {
+        SwitchSetting(SettingsStrings.MENU, hint, value) { scope.launch { refresh(it) } }
+    }
 }
 
 @Composable

@@ -55,6 +55,25 @@ class SettingsTest {
         }
 
     @Test
+    fun theRequestedFolderWinsOverThePreviousOne() = runBlocking {
+        create("old.txt")
+        val first = controller()
+        first.updateSettings { it.copy(reopenLastFolder = true) }
+        first.load()
+        first.settled { it.allItems.isNotEmpty() }
+        first.flush()
+        val other = File(root, "New folder").apply { mkdir() }
+        File(other, "here.txt").writeText("ok")
+        val fs = DesktopFileSystem()
+        val next = NameCraftController(scope, fs, DesktopStorage(config), initialSource = { recursive, progress ->
+            fs.loadDroppedFiles(listOf(other), recursive, progress)
+        })
+        val state = next.settled { it.allItems.isNotEmpty() }
+        assertEquals("here.txt", state.allItems.single().name)
+        assertEquals(other.path, state.rootRef)
+    }
+
+    @Test
     fun settingsSurviveRestartAndDamage() {
         controller().updateSettings { it.copy(themeMode = ThemeMode.DARK, accent = 0x123456, zoomPercent = 125) }
         with(controller().state.value.settings) {
