@@ -1,6 +1,8 @@
 package com.namecraft.engine
 
 import com.namecraft.model.FileDetails
+import com.namecraft.model.Shot
+import kotlin.math.roundToLong
 
 /** Random access to a file. A read near the end returns fewer bytes. */
 interface ByteSource {
@@ -16,8 +18,9 @@ object DetailsReader {
     private val images = setOf("jpg", "jpeg", "png", "webp", "gif", "tif", "tiff", "dng", "cr2", "nef", "arw", "orf", "rw2", "pef", "srw", "raf")
     private val boxed = setOf("heic", "heif", "hif", "avif", "cr3", "mp4", "m4v", "mov", "3gp", "m4a", "m4b")
     private val music = setOf("mp3", "flac", "ogg", "oga", "opus")
+    private val documents = setOf("pdf")
 
-    fun canRead(name: String): Boolean = name.substringAfterLast('.', "").lowercase().let { it in images || it in boxed || it in music }
+    fun canRead(name: String): Boolean = name.substringAfterLast('.', "").lowercase().let { it in images || it in boxed || it in music || it in documents }
 
     /** [utcOffset] turns the clock of videos, which runs in UTC, into local time. */
     suspend fun read(source: ByteSource, utcOffset: (Long) -> Long): FileDetails? {
@@ -36,6 +39,7 @@ object DetailsReader {
             }
             head.text(0, 2) == "II" || head.text(0, 2) == "MM" -> Images.tiff(bytes, 0, found, isWholeFile = true)
             head.text(4, 4) == "ftyp" -> Boxes(bytes, found, utcOffset).read()
+            head.text(0, 5) == "%PDF-" -> PdfDetails(bytes, found).read()
             head.text(0, 4) == "fLaC" -> Music.flac(bytes, found)
             head.text(0, 4) == "OggS" -> Music.ogg(bytes, found)
             head.text(0, 3) == "ID3" || (head.at(0) == 0xFF && head.at(1) and 0xE0 == 0xE0) -> Music.mp3(bytes, found)
@@ -75,6 +79,8 @@ internal class Found {
     var album: String? = null
     var track: Int? = null
     var year: String? = null
+    var author: String? = null
+    var shot: Shot? = null
 
     fun details() = FileDetails(
         takenAt = takenAt,
@@ -85,6 +91,8 @@ internal class Found {
         album = album.orNull(),
         track = track?.takeIf { it > 0 },
         year = year.orNull(),
+        author = author.orNull(),
+        shot = shot,
     ).takeIf { it != FileDetails() }
 
     private fun String?.orNull() = this?.trim { it.isWhitespace() || it == '\u0000' }?.ifEmpty { null }
@@ -214,6 +222,7 @@ private object Images {
         var original: String? = null
         var width: Int? = null
         var height: Int? = null
+        var shot = Shot()
 
         suspend fun directory(offset: Long, isExif: Boolean) {
             val count = u16(bytes.take(base + offset, 2), 0)
@@ -227,7 +236,22 @@ private object Images {
                 val type = u16(entries, i + 2)
                 fun number() = if (type == 3) u16(entries, i + 8) else u32(entries, i + 8).toInt()
                 suspend fun date() = DetailsReader.normalizeDate(bytes.take(base + u32(entries, i + 8), 19).text(0, 19))
+                suspend fun text(): String? {
+                    val length = u32(entries, i + 4).coerceAtMost(256).toInt()
+                    val from = if (length <= 4) entries.copyOfRange(i + 8, i + 8 + length) else bytes.take(base + u32(entries, i + 8), length)
+                    return from.text(0, length).substringBefore('\u0000').trim().ifEmpty { null }
+                }
+                suspend fun fraction(): Pair<Long, Long>? {
+                    val parts = bytes.take(base + u32(entries, i + 8), 8)
+                    return (u32(parts, 0) to u32(parts, 4)).takeIf { it.first > 0 && it.second > 0 }
+                }
                 when (tag) {
+                    0x0110 -> if (!isExif) shot = shot.copy(camera = text())
+                    0xA434 -> if (isExif) shot = shot.copy(lens = text())
+                    0x8827 -> if (isExif) shot = shot.copy(iso = number().takeIf { it > 0 }?.toString())
+                    0x829D -> if (isExif) shot = shot.copy(aperture = fraction()?.let { (n, d) -> "f" + short(n.toDouble() / d) })
+                    0x920A -> if (isExif) shot = shot.copy(focalLength = fraction()?.let { (n, d) -> short(n.toDouble() / d) + "mm" })
+                    0x829A -> if (isExif) shot = shot.copy(exposure = fraction()?.let { (n, d) -> if (n >= d) short(n.toDouble() / d) + "s" else "1-${(d.toDouble() / n).roundToLong()}s" })
                     0x0132 -> if (!isExif) changed = date()
                     0x00FE -> if (!isExif) isThumbnail = number() and 1 != 0
                     0x8769 -> if (!isExif) exifAt = u32(entries, i + 8)
@@ -250,7 +274,11 @@ private object Images {
 
         found.takenAt = original ?: digitized ?: changed ?: found.takenAt
         if (found.width == null && width != null && height != null) found.size(width!!, height!!)
+        if (shot != Shot()) found.shot = shot
     }
+
+    /** With one digit behind the point, if it is needed. */
+    private fun short(number: Double): String = (number * 10).roundToLong().let { if (it % 10 == 0L) "${it / 10}" else "${it / 10}.${it % 10}" }
 }
 
 /** The family of formats made of nested boxes: HEIC photos, MP4 and MOV videos, M4A music. */

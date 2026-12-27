@@ -102,6 +102,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.namecraft.engine.DateFormatter
+import com.namecraft.engine.FilterEngine
 import com.namecraft.engine.SizeFormatter
 import com.namecraft.i18n.BatchStrings
 import com.namecraft.i18n.LocalAppStrings
@@ -273,11 +274,14 @@ private fun Toolbar(
 ) {
     val s = LocalAppStrings.current
     val ui = LocalUi.current
+    var isFiltering by remember { mutableStateOf(false) }
     val filter: @Composable (Modifier) -> Unit = {
         AppTextField(
             value = state.filterQuery,
             onValueChange = controller::setFilterQuery,
-            placeholder = s.filterPlaceholder,
+            placeholder = if (isFiltering) BatchStrings.FILTER_EXAMPLES else s.filterPlaceholder,
+            isError = remember(state.filterQuery) { FilterEngine.isBroken(state.filterQuery) },
+            onFocusChange = { isFiltering = it },
             leadingIcon = Icons.Rounded.Search,
             clearable = true,
             pill = true,

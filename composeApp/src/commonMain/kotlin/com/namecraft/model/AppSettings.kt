@@ -72,6 +72,8 @@ data class AppSettings(
     val takenNames: TakenNamePolicy = TakenNamePolicy.BLOCK,
     val copySuffix: CopySuffixStyle = CopySuffixStyle.UNDERSCORE,
     val continueNumbering: Boolean = false,
+    /** Files with the same name but another extension get the same new name. */
+    val keepMatching: Boolean = false,
     val confirmRename: Boolean = false,
     val showResultMessage: Boolean = true,
     val undoLimit: Int = 20,

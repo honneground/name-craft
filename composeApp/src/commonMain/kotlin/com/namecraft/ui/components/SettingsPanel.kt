@@ -76,6 +76,9 @@ private fun RenamingPage(settings: AppSettings, onChange: ((AppSettings) -> AppS
         SwitchSetting(SettingsStrings.CONTINUE_NUMBERS, SettingsStrings.CONTINUE_NUMBERS_HINT, settings.continueNumbering) { v ->
             onChange { it.copy(continueNumbering = v) }
         }
+        SwitchSetting(SettingsStrings.MATCHING, SettingsStrings.MATCHING_HINT, settings.keepMatching) { v ->
+            onChange { it.copy(keepMatching = v) }
+        }
         SwitchSetting(SettingsStrings.CONFIRM, null, settings.confirmRename) { v -> onChange { it.copy(confirmRename = v) } }
         SwitchSetting(SettingsStrings.RESULT, SettingsStrings.RESULT_HINT, settings.showResultMessage) { v ->
             onChange { it.copy(showResultMessage = v) }

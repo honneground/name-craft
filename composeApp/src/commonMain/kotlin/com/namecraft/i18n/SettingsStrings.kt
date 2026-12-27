@@ -111,6 +111,8 @@ object SettingsStrings {
     const val SUFFIX = "Number format"
     const val CONTINUE_NUMBERS = "Continue numbering"
     const val CONTINUE_NUMBERS_HINT = "After renaming 1 to 5, the next batch starts at 6"
+    const val MATCHING = "Keep matching files together"
+    const val MATCHING_HINT = "photo.jpg and photo.raw get the same name and number"
     const val CONFIRM = "Ask before renaming"
     const val RESULT = "Show a message when done"
     const val RESULT_HINT = "Problems are always reported"

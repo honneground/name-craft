@@ -21,6 +21,9 @@ object ViewerStrings {
     const val TITLE = "Title"
     const val ARTIST = "Artist"
     const val ALBUM = "Album"
+    const val AUTHOR = "Author"
+    const val CAMERA = "Camera"
+    const val SHOT = "Exposure"
     const val LOCATION = "In"
     fun picture(name: String) = "Picture: $name"
 }

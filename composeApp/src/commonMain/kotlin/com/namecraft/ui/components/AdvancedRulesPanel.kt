@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -54,9 +55,11 @@ import com.namecraft.engine.DateParts
 import com.namecraft.engine.RuleEngine
 import com.namecraft.i18n.AppStrings
 import com.namecraft.i18n.LocalAppStrings
+import com.namecraft.i18n.RuleStrings
 import com.namecraft.model.BracketType
 import com.namecraft.model.CaseMode
 import com.namecraft.model.CaseRule
+import com.namecraft.model.CharKind
 import com.namecraft.model.ExtensionMode
 import com.namecraft.model.ExtensionRule
 import com.namecraft.model.InsertMode
@@ -65,10 +68,13 @@ import com.namecraft.model.InsertRule
 import com.namecraft.model.NumberScope
 import com.namecraft.model.NumberStyle
 import com.namecraft.model.NumberingRule
+import com.namecraft.model.PartMode
+import com.namecraft.model.PartRule
 import com.namecraft.model.RegexRule
 import com.namecraft.model.RemoveMode
 import com.namecraft.model.RemoveRule
 import com.namecraft.model.RenameRule
+import com.namecraft.model.ReplacePair
 import com.namecraft.model.ReplaceRule
 import com.namecraft.model.RulePreset
 import com.namecraft.model.TrimCleanRule
@@ -95,6 +101,18 @@ private val TEMPLATE_TOKENS = listOf(
     "Album" to "{album}",
     "Track" to "{track}",
     "Year" to "{year}",
+    "Folder above" to "{parent:2}",
+    "Camera" to "{camera}",
+    "Lens" to "{lens}",
+    "ISO" to "{iso}",
+    "Aperture" to "{aperture}",
+    "Exposure" to "{exposure}",
+    "Focal length" to "{focal}",
+    "Author" to "{author}",
+    "CRC32" to "{crc32}",
+    "MD5" to "{md5}",
+    "SHA-1" to "{sha1}",
+    "SHA-256" to "{sha256}",
 )
 private const val COMMON_TOKENS = 5
 private val DATE_FORMATS = listOf("yyyy-MM-dd", "yyyyMMdd", "yyyyMMdd_HHmmss", "yyyy-MM-dd HH.mm", "yyyy")
@@ -181,6 +199,7 @@ private fun AppStrings.nameOf(kind: RuleKind) = when (kind) {
     RuleKind.NUMBERING -> ruleNumbering
     RuleKind.EXTENSION -> ruleExtension
     RuleKind.TRIM_CLEAN -> ruleTrimClean
+    RuleKind.PART -> RuleStrings.PART
 }
 
 @Composable
@@ -315,6 +334,7 @@ private fun RuleCard(
         is NumberingRule -> s.ruleNumbering
         is ExtensionRule -> s.ruleExtension
         is TrimCleanRule -> s.ruleTrimClean
+        is PartRule -> RuleStrings.PART
     }
     val summary = if (rule.collapsed) ruleSummary(rule) else ""
 
@@ -374,6 +394,7 @@ private fun RuleCard(
                     is NumberingRule -> NumberingRuleEditor(rule, onUpdate)
                     is ExtensionRule -> ExtensionRuleEditor(rule, onUpdate)
                     is TrimCleanRule -> TrimCleanRuleEditor(rule, onUpdate)
+                    is PartRule -> PartRuleEditor(rule, onUpdate)
                 }
             }
         }
@@ -381,7 +402,7 @@ private fun RuleCard(
 }
 
 private fun ruleSummary(rule: RenameRule): String = when (rule) {
-    is ReplaceRule -> if (rule.find.isEmpty()) "" else "\"${rule.find}\" → \"${rule.replace}\""
+    is ReplaceRule -> rule.pairs.filter { it.find.isNotEmpty() }.joinToString(", ") { "\"${it.find}\" → \"${it.replace}\"" }
     is RegexRule -> if (rule.pattern.isEmpty()) "" else "/${rule.pattern}/ → \"${rule.replacement}\""
     is InsertRule -> if (rule.text.isEmpty()) "" else "${rule.mode.name.lowercase()}: \"${rule.text}\""
     is RemoveRule -> when (rule.mode) {
@@ -391,6 +412,9 @@ private fun ruleSummary(rule: RenameRule): String = when (rule) {
         RemoveMode.WORD -> "\"${rule.word}\""
         RemoveMode.BRACKETS -> rule.bracketType.name.lowercase()
         RemoveMode.ALL -> "everything"
+        RemoveMode.CHARACTERS -> (rule.kinds.map(::nameOf) + rule.chars).filter { it.isNotEmpty() }.joinToString(", ")
+        RemoveMode.BEFORE -> "before \"${rule.word}\""
+        RemoveMode.AFTER -> "after \"${rule.word}\""
     }
     is CaseRule -> rule.mode.name.lowercase()
     is NumberingRule -> {
@@ -401,29 +425,56 @@ private fun ruleSummary(rule: RenameRule): String = when (rule) {
     is TrimCleanRule -> buildList {
         if (rule.trimWhitespace) add("trim")
         if (rule.collapseSpaces) add("spaces")
+        if (rule.removeAccents) add("accents")
         if (rule.removeIllegalChars) add("illegal")
     }.joinToString(", ")
+    is PartRule -> when (rule.mode) {
+        PartMode.WHOLE -> RuleStrings.PART_WHOLE.lowercase()
+        PartMode.POSITIONS -> "${rule.start} to ${if (rule.end == 0) "end" else "${rule.end}"}"
+        PartMode.BETWEEN -> "\"${rule.after}\" … \"${rule.before}\""
+    }
+}
+
+private fun nameOf(kind: CharKind) = when (kind) {
+    CharKind.DIGITS -> RuleStrings.DIGITS
+    CharKind.LETTERS -> RuleStrings.LETTERS
+    CharKind.SYMBOLS -> RuleStrings.SYMBOLS
+    CharKind.NOT_ENGLISH -> RuleStrings.NOT_ENGLISH
 }
 
 @Composable
 private fun ReplaceRuleEditor(rule: ReplaceRule, onUpdate: (RenameRule) -> Unit) {
     val s = LocalAppStrings.current
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AppTextField(
-            value = rule.find,
-            onValueChange = { onUpdate(rule.copy(find = it)) },
-            label = s.simpleFindLabel,
-            clearable = true,
-            modifier = Modifier.weight(1f),
+    rule.pairs.forEachIndexed { index, pair ->
+        fun update(changed: ReplacePair) = onUpdate(
+            if (index == 0) rule.copy(find = changed.find, replace = changed.replace)
+            else rule.copy(more = rule.more.toMutableList().apply { set(index - 1, changed) }),
         )
-        AppTextField(
-            value = rule.replace,
-            onValueChange = { onUpdate(rule.copy(replace = it)) },
-            label = s.simpleReplaceLabel,
-            clearable = true,
-            modifier = Modifier.weight(1f),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppTextField(
+                value = pair.find,
+                onValueChange = { update(pair.copy(find = it)) },
+                label = s.simpleFindLabel.takeIf { index == 0 },
+                placeholder = if (index == 0) "" else s.simpleFindLabel,
+                clearable = index == 0,
+                modifier = Modifier.weight(1f),
+            )
+            AppTextField(
+                value = pair.replace,
+                onValueChange = { update(pair.copy(replace = it)) },
+                label = s.simpleReplaceLabel.takeIf { index == 0 },
+                placeholder = if (index == 0) "" else s.simpleReplaceLabel,
+                clearable = index == 0,
+                modifier = Modifier.weight(1f),
+            )
+            if (index > 0) IconAction(
+                Icons.Rounded.Close, RuleStrings.REMOVE_PAIR,
+                { onUpdate(rule.copy(more = rule.more.filterIndexed { i, _ -> i != index - 1 })) },
+                size = 28.dp,
+            )
+        }
     }
+    AppButton(RuleStrings.ADD_PAIR, { onUpdate(rule.copy(more = rule.more + ReplacePair())) }, kind = ButtonKind.PLAIN, icon = Icons.Rounded.Add)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         CheckOption(
             label = s.matchCase,
@@ -572,6 +623,9 @@ private fun RemoveRuleEditor(rule: RemoveRule, onUpdate: (RenameRule) -> Unit) {
             RemoveMode.RANGE to s.removeRange,
             RemoveMode.WORD to s.removeWord,
             RemoveMode.BRACKETS to s.removeBrackets,
+            RemoveMode.CHARACTERS to RuleStrings.CHARACTERS,
+            RemoveMode.BEFORE to RuleStrings.BEFORE,
+            RemoveMode.AFTER to RuleStrings.AFTER,
             RemoveMode.ALL to s.removeEverything,
         ).forEach { (mode, label) ->
             Choice(label, selected = rule.mode == mode) { onUpdate(rule.copy(mode = mode)) }
@@ -593,18 +647,19 @@ private fun RemoveRuleEditor(rule: RemoveRule, onUpdate: (RenameRule) -> Unit) {
                 IntField(
                     value = rule.startIndex,
                     onValueChange = { onUpdate(rule.copy(startIndex = it)) },
-                    range = 0..255,
+                    range = -255..255,
                     label = s.removeStart,
                     modifier = Modifier.weight(1f),
                 )
                 IntField(
                     value = rule.endIndex,
                     onValueChange = { onUpdate(rule.copy(endIndex = it)) },
-                    range = 0..255,
+                    range = -255..255,
                     label = s.removeEnd,
                     modifier = Modifier.weight(1f),
                 )
             }
+            HintText(RuleStrings.RANGE_HINT)
         }
         RemoveMode.WORD -> {
             Row(
@@ -624,6 +679,33 @@ private fun RemoveRuleEditor(rule: RemoveRule, onUpdate: (RenameRule) -> Unit) {
                     onCheckedChange = { onUpdate(rule.copy(caseSensitive = it)) },
                 )
             }
+        }
+        RemoveMode.BEFORE, RemoveMode.AFTER -> {
+            AppTextField(
+                value = rule.word,
+                onValueChange = { onUpdate(rule.copy(word = it)) },
+                label = RuleStrings.TEXT,
+                clearable = true,
+            )
+            Options {
+                CheckOption(RuleStrings.WITH_TEXT, rule.removesWord, { onUpdate(rule.copy(removesWord = it)) })
+                CheckOption(RuleStrings.LAST_MATCH, rule.lastMatch, { onUpdate(rule.copy(lastMatch = it)) })
+                CheckOption(s.matchCase, rule.caseSensitive, { onUpdate(rule.copy(caseSensitive = it)) })
+            }
+        }
+        RemoveMode.CHARACTERS -> {
+            Options {
+                for (kind in CharKind.entries) CheckOption(nameOf(kind), kind in rule.kinds, {
+                    onUpdate(rule.copy(kinds = if (it) rule.kinds + kind else rule.kinds - kind))
+                })
+            }
+            AppTextField(
+                value = rule.chars,
+                onValueChange = { onUpdate(rule.copy(chars = it)) },
+                label = RuleStrings.THESE,
+                placeholder = "#%&",
+                clearable = true,
+            )
         }
         RemoveMode.BRACKETS -> {
             Segmented(
@@ -660,6 +742,13 @@ private fun CaseRuleEditor(rule: CaseRule, onUpdate: (RenameRule) -> Unit) {
             }
         },
         modifier = Modifier.fillMaxWidth(),
+    )
+    AppTextField(
+        value = rule.exceptions,
+        onValueChange = { onUpdate(rule.copy(exceptions = it)) },
+        label = RuleStrings.EXCEPTIONS,
+        placeholder = RuleStrings.EXCEPTIONS_EXAMPLE,
+        clearable = true,
     )
 }
 
@@ -731,6 +820,7 @@ private fun NumberingRuleEditor(rule: NumberingRule, onUpdate: (RenameRule) -> U
                 NumberStyle.DIGITS -> "1, 2, 3"
                 NumberStyle.LETTERS -> "a, b, c"
                 NumberStyle.CAPITALS -> "A, B, C"
+                NumberStyle.ROMAN -> "I, II, III"
             }
         },
         modifier = Modifier.fillMaxWidth(),
@@ -775,6 +865,7 @@ private fun TrimCleanRuleEditor(rule: TrimCleanRule, onUpdate: (RenameRule) -> U
     val s = LocalAppStrings.current
     SwitchRow(s.trimWhitespace, rule.trimWhitespace, { onUpdate(rule.copy(trimWhitespace = it)) })
     SwitchRow(s.collapseSpaces, rule.collapseSpaces, { onUpdate(rule.copy(collapseSpaces = it)) })
+    SwitchRow(RuleStrings.ACCENTS, rule.removeAccents, { onUpdate(rule.copy(removeAccents = it)) })
     SwitchRow(s.removeIllegalChars, rule.removeIllegalChars, { onUpdate(rule.copy(removeIllegalChars = it)) })
     if (rule.removeIllegalChars) {
         AppTextField(
@@ -784,4 +875,48 @@ private fun TrimCleanRuleEditor(rule: TrimCleanRule, onUpdate: (RenameRule) -> U
             modifier = Modifier.width(120.dp),
         )
     }
+}
+
+/** Several switches that do not fit in one line everywhere. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Options(content: @Composable () -> Unit) = FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+) { content() }
+
+@Composable
+private fun PartRuleEditor(rule: PartRule, onUpdate: (RenameRule) -> Unit) {
+    val s = LocalAppStrings.current
+    Segmented(
+        options = PartMode.entries,
+        selected = rule.mode,
+        onSelect = { onUpdate(rule.copy(mode = it)) },
+        labelOf = {
+            when (it) {
+                PartMode.POSITIONS -> RuleStrings.PART_POSITIONS
+                PartMode.BETWEEN -> RuleStrings.PART_BETWEEN
+                PartMode.WHOLE -> RuleStrings.PART_WHOLE
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    when (rule.mode) {
+        PartMode.POSITIONS -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IntField(rule.start, { onUpdate(rule.copy(start = it)) }, -255..255, Modifier.weight(1f), s.removeStart)
+            IntField(rule.end, { onUpdate(rule.copy(end = it)) }, -255..255, Modifier.weight(1f), s.removeEnd)
+        }
+        PartMode.BETWEEN -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppTextField(rule.after, { onUpdate(rule.copy(after = it)) }, Modifier.weight(1f), label = RuleStrings.PART_AFTER, placeholder = "(")
+            AppTextField(rule.before, { onUpdate(rule.copy(before = it)) }, Modifier.weight(1f), label = RuleStrings.PART_BEFORE, placeholder = ")")
+        }
+        PartMode.WHOLE -> {}
+    }
+    HintText(
+        when (rule.mode) {
+            PartMode.POSITIONS -> RuleStrings.PART_HINT + " " + RuleStrings.PART_POSITION_HINT
+            PartMode.BETWEEN -> RuleStrings.PART_HINT + " " + RuleStrings.PART_BETWEEN_HINT
+            PartMode.WHOLE -> RuleStrings.PART_WHOLE_HINT
+        },
+    )
 }

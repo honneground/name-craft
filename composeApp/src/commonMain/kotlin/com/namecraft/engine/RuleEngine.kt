@@ -14,6 +14,7 @@ import com.namecraft.model.IssueSeverity
 import com.namecraft.model.NumberScope
 import com.namecraft.model.NumberStyle
 import com.namecraft.model.NumberingRule
+import com.namecraft.model.PartRule
 import com.namecraft.model.RegexRule
 import com.namecraft.model.RemoveMode
 import com.namecraft.model.RemoveRule
@@ -29,6 +30,8 @@ import kotlin.math.absoluteValue
 data class RuleApplicationResult(
     val newName: String,
     val issues: List<ValidationIssue>,
+    /** [newName] without its extension. */
+    val stem: String = newName,
 )
 
 object RuleEngine {
@@ -91,17 +94,33 @@ object RuleEngine {
         private val activeRules: List<RenameRule>,
         private val compiledRegexes: List<CompiledRegex?>,
     ) {
+        private val exceptions = activeRules.map { if (it is CaseRule) TextTools.wordList(it.exceptions) else emptyList() }
+
         /** [index] counts the items of the batch, [folderIndex] those in the same folder. */
         fun apply(item: FileItem, index: Int, folderIndex: Int = index): RuleApplicationResult {
             var (stem, ext) = splitName(item.name, item.isDirectory)
             var issues: MutableList<ValidationIssue>? = null
+            // While a part is chosen, [stem] is only that part.
+            var before = ""
+            var after = ""
+            var hasPart = true
 
             for ((position, rule) in activeRules.withIndex()) {
+                if (!hasPart && rule !is PartRule && rule !is ExtensionRule) continue
                 when (rule) {
+                    is PartRule -> {
+                        val whole = before + stem + after
+                        val part = TextTools.partOf(whole, rule)
+                        hasPart = part != null
+                        val start = safeCut(whole, part?.first ?: 0)
+                        val end = safeCut(whole, part?.let { it.last + 1 } ?: whole.length).coerceAtLeast(start)
+                        before = whole.substring(0, start)
+                        stem = whole.substring(start, end)
+                        after = whole.substring(end)
+                    }
+
                     is ReplaceRule -> {
-                        if (rule.find.isNotEmpty()) {
-                            stem = applyReplace(stem, rule.find, rule.replace, rule.caseSensitive, rule.replaceAll)
-                        }
+                        stem = TextTools.replace(stem, rule.pairs, rule.caseSensitive, rule.replaceAll)
                     }
 
                     is RegexRule -> {
@@ -142,7 +161,7 @@ object RuleEngine {
                     }
 
                     is CaseRule -> {
-                        stem = applyCase(stem, rule.mode)
+                        stem = TextTools.keepWords(applyCase(stem, rule.mode), exceptions[position])
                     }
 
                     is NumberingRule -> {
@@ -169,6 +188,9 @@ object RuleEngine {
                     }
 
                     is TrimCleanRule -> {
+                        if (rule.removeAccents) {
+                            stem = TextTools.withoutAccents(stem)
+                        }
                         if (rule.collapseSpaces) {
                             stem = multipleSpacesRegex.replace(stem, " ")
                         }
@@ -182,6 +204,7 @@ object RuleEngine {
                 }
             }
 
+            stem = before + stem + after
             val newName = joinName(stem, ext)
             if (stem.isBlank() && ext.isNotEmpty() && newName != item.name) {
                 // ".jpg" would be a hidden file without a real name.
@@ -197,6 +220,7 @@ object RuleEngine {
 
             return RuleApplicationResult(
                 newName = newName,
+                stem = stem,
                 // Width and height are missing together, which is one problem.
                 issues = issues?.distinct() ?: emptyList(),
             )
@@ -206,6 +230,7 @@ object RuleEngine {
     fun formatNumber(number: Long, padding: Int, style: NumberStyle): String =
         // There is no letter for zero and below.
         if (style == NumberStyle.DIGITS || number < 1) formatNumber(number, padding)
+        else if (style == NumberStyle.ROMAN) TextTools.roman(number) ?: formatNumber(number, padding)
         else buildString {
             var rest = number
             while (rest > 0) {
@@ -234,16 +259,23 @@ object RuleEngine {
         }
 
     private val tokenRegex = Regex("""\{(\w+)(?::([^\{\}]*))?\}""")
-    private val detailTokens = setOf("exif_date", "width", "height", "artist", "title", "album", "track", "year")
+    private val detailTokens = setOf("exif_date", "width", "height", "artist", "title", "album", "track", "year", "author", "camera", "lens", "iso", "aperture", "exposure", "focal")
 
     /** Whether [rules] use anything that has to be read from inside the files. */
     fun needsDetails(rules: List<RenameRule>): Boolean = rules.any { rule ->
         rule.enabled && rule is InsertRule && tokenRegex.findAll(rule.text).any { it.groupValues[1] in detailTokens }
     }
 
+    /** The fingerprints that [rules] use, for which files have to be read as a whole. */
+    internal fun neededHashes(rules: List<RenameRule>): Set<HashKind> {
+        val tokens = rules.filter { it.enabled }.filterIsInstance<InsertRule>().flatMap { rule -> tokenRegex.findAll(rule.text).map { it.groupValues[1] } }
+        return HashKind.entries.filterTo(mutableSetOf()) { it.token in tokens }
+    }
+
     fun hasDate(template: String): Boolean =
         tokenRegex.findAll(template).any { it.groupValues[1] in dateTokens && ':' !in it.value }
 
+    private val hashTokens = HashKind.entries.map { it.token }
     private val dateTokens = setOf("exif_date", "mtime", "ctime", "now")
 
     /** Fills in `{tokens}`. Unknown ones stay as they are; [onMissing] hears about details a file lacks. */
@@ -274,7 +306,10 @@ object RuleEngine {
         }
         return tokenRegex.replace(template) { match ->
             when (match.groupValues[1]) {
-                "parent" -> item.parentName
+                "parent" -> {
+                    val level = match.groupValues[2].ifEmpty { "1" }.toIntOrNull()?.takeIf { it > 0 }
+                    if (level == null) match.value else detail(item.folderName(level), "There is no folder $level steps up")
+                }
                 "n" -> count(match, index)
                 "folder_n" -> count(match, folderIndex)
                 "name" -> splitName(item.name, item.isDirectory).first
@@ -297,24 +332,20 @@ object RuleEngine {
                 "album" -> detail(item.album, "No album in this file")
                 "track" -> detail(item.track?.toString()?.padStart(2, '0'), "No track number in this file")
                 "year" -> detail(item.year, "No year in this file")
+                "author" -> detail(item.author ?: item.artist, "No author in this file")
+                "camera" -> detail(item.shot?.camera, "No camera in this file")
+                "lens" -> detail(item.shot?.lens, "No lens in this file")
+                "iso" -> detail(item.shot?.iso, "No ISO value in this file")
+                "aperture" -> detail(item.shot?.aperture, "No aperture in this file")
+                "exposure" -> detail(item.shot?.exposure, "No exposure time in this file")
+                "focal" -> detail(item.shot?.focalLength, "No focal length in this file")
+                in hashTokens -> {
+                    // "{md5:8}" is only its beginning.
+                    val hash = detail(item.hashes[match.groupValues[1]], if (item.isDirectory) "A folder has no checksum" else "This file could not be read for its checksum")
+                    match.groupValues[2].toIntOrNull()?.let { hash.take(it) } ?: hash
+                }
                 else -> match.value
             }
-        }
-    }
-
-    private fun applyReplace(
-        input: String,
-        find: String,
-        replace: String,
-        caseSensitive: Boolean,
-        replaceAll: Boolean,
-    ): String {
-        return if (replaceAll) {
-            input.replace(find, replace, ignoreCase = !caseSensitive)
-        } else {
-            val idx = input.indexOf(find, ignoreCase = !caseSensitive)
-            if (idx < 0) input
-            else input.substring(0, idx) + replace + input.substring(idx + find.length)
         }
     }
 
@@ -331,12 +362,21 @@ object RuleEngine {
             }
 
             RemoveMode.RANGE -> {
-                val start = safeCut(input, rule.startIndex.coerceIn(0, input.length))
-                val end = safeCut(input, rule.endIndex.coerceIn(start, input.length))
-                if (start == end) input else input.removeRange(start, end)
+                // Nothing is chosen yet while both are 0.
+                if (rule.startIndex >= 0 && rule.endIndex == 0) return input
+                val range = TextTools.range(input.length, rule.startIndex, rule.endIndex)
+                val start = safeCut(input, range.first)
+                val end = safeCut(input, range.last + 1)
+                if (start >= end) input else input.removeRange(start, end)
             }
 
             RemoveMode.ALL -> ""
+
+            RemoveMode.CHARACTERS -> TextTools.withoutChars(input, rule.kinds, rule.chars, rule.caseSensitive)
+
+            RemoveMode.BEFORE, RemoveMode.AFTER -> TextTools.crop(
+                input, rule.word, rule.mode == RemoveMode.BEFORE, rule.removesWord, rule.lastMatch, rule.caseSensitive,
+            )
 
             RemoveMode.WORD -> {
                 if (rule.word.isEmpty()) input

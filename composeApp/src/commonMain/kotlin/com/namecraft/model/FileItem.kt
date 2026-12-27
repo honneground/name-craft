@@ -27,18 +27,18 @@ data class FileItem(
     val isReadOnly: Boolean = false,
     /** True once the details above were looked for, found or not. */
     val hasDetails: Boolean = false,
+    /** The folder with all those above it, as people read it. Set where refs are no readable paths. */
+    val parentPath: String = parentRef,
+    val author: String? = null,
+    val shot: Shot? = null,
+    /** Fingerprints of the contents by their token, once a rule has asked for them. */
+    val hashes: Map<String, String> = emptyMap(),
 ) {
-    val parentName: String
-        get() {
-            val cleaned = relativeParentPath.trimEnd('/', '\\')
-            if (cleaned.isNotEmpty()) {
-                val sep = maxOf(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'))
-                return if (sep >= 0) cleaned.substring(sep + 1) else cleaned
-            }
-            val ref = parentRef.trimEnd('/', '\\')
-            val sep = maxOf(ref.lastIndexOf('/'), ref.lastIndexOf('\\'))
-            return if (sep >= 0) ref.substring(sep + 1) else ref
-        }
+    /** The name of the folder [level] steps up: 1 is the one the item is in. Null above the last one that is known. */
+    fun folderName(level: Int): String? {
+        val folders = parentPath.split('/', '\\').filter { it.isNotEmpty() && !it.endsWith(':') }
+        return folders.getOrNull(folders.size - level)
+    }
 
     val relativeDisplayPath: String
         get() = if (relativeParentPath.isEmpty()) name else "$relativeParentPath/$name"
@@ -54,6 +54,23 @@ data class FileDetails(
     val album: String? = null,
     val track: Int? = null,
     val year: String? = null,
+    /** Who wrote a document. */
+    val author: String? = null,
+    val shot: Shot? = null,
+)
+
+/** How a photo was taken, written so that it can be part of a name. */
+@Serializable
+data class Shot(
+    val camera: String? = null,
+    val lens: String? = null,
+    val iso: String? = null,
+    /** `f2.8` */
+    val aperture: String? = null,
+    /** `1-250s`, since a name cannot hold a slash. */
+    val exposure: String? = null,
+    /** `50mm` */
+    val focalLength: String? = null,
 )
 
 fun FileItem.with(details: FileDetails) = copy(
@@ -65,6 +82,8 @@ fun FileItem.with(details: FileDetails) = copy(
     album = details.album,
     track = details.track,
     year = details.year,
+    author = details.author,
+    shot = details.shot,
     hasDetails = true,
 )
 

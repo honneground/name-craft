@@ -218,6 +218,12 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
         context.contentResolver.openInputStream(Uri.parse(item.platformRef))?.use { it.readStart(limit) }
     }
 
+    override suspend fun readAll(item: FileItem, onPart: suspend (bytes: ByteArray, length: Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val stream = context.contentResolver.openInputStream(Uri.parse(item.platformRef)) ?: return@withContext false
+        stream.use { it.readParts(onPart) }
+        true
+    }
+
     private fun InputStream.readStart(limit: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
@@ -338,6 +344,7 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
         onProgress: (scannedCount: Int) -> Unit,
     ): List<FileItem> = withContext(Dispatchers.IO) {
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootPath = resolveTreeLabel(treeUri)
         val resolver = context.contentResolver
         val collected = mutableListOf<FileItem>()
 
@@ -384,6 +391,7 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
                             name = displayName,
                             parentRef = parentDocUri.toString(),
                             relativeParentPath = current.relPath,
+                            parentPath = if (current.relPath.isEmpty()) rootPath else "$rootPath/${current.relPath}",
                             isDirectory = isDir,
                             isHidden = displayName.startsWith('.'),
                             sizeBytes = size,
@@ -436,6 +444,7 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
                     name = name,
                     parentRef = uri.authority ?: "saf",
                     relativeParentPath = "",
+                    parentPath = parentPathOf(uri),
                     isDirectory = isDir,
                     isHidden = name.startsWith('.'),
                     sizeBytes = size,
@@ -449,6 +458,11 @@ class AndroidFileSystemBridge(private val context: Context) : PlatformFileSystem
             null
         }
     }
+
+    /** Only the storage of the device itself puts readable paths into its ids: `primary:Documents/Trip/a.jpg`. */
+    private fun parentPathOf(document: Uri): String =
+        if (document.authority != "com.android.externalstorage.documents") ""
+        else runCatching { DocumentsContract.getDocumentId(document) }.getOrDefault("").substringAfter(':').substringBeforeLast('/', "")
 
     private fun resolveTreeLabel(treeUri: Uri): String {
         val docId = try {

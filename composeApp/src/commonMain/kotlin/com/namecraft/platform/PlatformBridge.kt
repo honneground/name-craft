@@ -67,6 +67,9 @@ interface PlatformFileSystem {
      */
     suspend fun readStart(item: FileItem, limit: Int): ByteArray? = null
 
+    /** Hands out all of the file [item] in pieces, of which only the first `length` bytes count. False when it cannot be read. */
+    suspend fun readAll(item: FileItem, onPart: suspend (bytes: ByteArray, length: Int) -> Unit): Boolean = false
+
     suspend fun pickDirectory(
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,
@@ -135,6 +138,9 @@ const val MAX_PICTURE_PIXELS = 120_000_000L
 
 /** Upright and not much larger than [maxSide] pixels. Null when this system cannot show it. */
 expect fun decodePicture(bytes: ByteArray, maxSide: Int): Picture?
+
+/** [text] with letters like "é" taken apart into the plain letter and its mark. */
+expect fun decomposed(text: String): String
 
 class HttpReply(val status: Int, val body: String)
 

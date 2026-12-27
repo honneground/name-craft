@@ -4,6 +4,7 @@ import com.namecraft.engine.NaturalOrder
 import com.namecraft.engine.RenameOperations
 import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
+import com.namecraft.model.Shot
 
 /** Where the samples live. No system has a folder with such a name, so they never get mixed up with files. */
 const val SAMPLE_ROOT = "sample:/Workspace"
@@ -30,7 +31,7 @@ class SampleFiles : RenameOperations {
         file("old_invoice (copy).pdf", 145_000, 1782900000000L, folder = "Archive")
         return PickedSource(
             rootRef = SAMPLE_ROOT,
-            label = "Sample files",
+            label = LABEL,
             canTransfer = false,
             items = scan(includeSubfolders),
             note = if (canOpenFolders) "These are sample files. Open a folder to rename your own."
@@ -58,6 +59,7 @@ class SampleFiles : RenameOperations {
             name = name,
             parentRef = parent,
             relativeParentPath = folder,
+            parentPath = if (folder.isEmpty()) LABEL else "$LABEL/$folder",
             isDirectory = isDirectory,
             isHidden = name.startsWith('.'),
             sizeBytes = size,
@@ -68,6 +70,8 @@ class SampleFiles : RenameOperations {
             imageHeight = height,
             platformRef = ref,
             depth = if (folder.isEmpty()) 0 else 1,
+            shot = if (taken == null) null else Shot("Sample X1", "35mm F2", "200", "f2.8", "1-250s", "35mm"),
+            author = "Alex Morgan".takeIf { name.endsWith(".pdf", ignoreCase = true) },
         )
     }
 
@@ -89,6 +93,7 @@ class SampleFiles : RenameOperations {
                 id = moved,
                 parentRef = parent,
                 relativeParentPath = parent.removePrefix(SAMPLE_ROOT).removePrefix("/"),
+                parentPath = LABEL + parent.removePrefix(SAMPLE_ROOT),
                 platformRef = moved,
             )
         }
@@ -100,6 +105,10 @@ class SampleFiles : RenameOperations {
     override suspend fun resolveChildRef(parentRef: String, name: String) = "$parentRef/$name".takeIf { it in nodes }
 
     override suspend fun parentRefOf(itemRef: String) = nodes[itemRef]?.parentRef
+
+    private companion object {
+        const val LABEL = "Sample files"
+    }
 }
 
 /** The files of a system, and the samples next to them. */
@@ -118,11 +127,14 @@ class FilesWithSamples(private val files: PlatformFileSystem) : PlatformFileSyst
     }
 
     override suspend fun readDetails(item: FileItem): FileDetails? =
-        if (isSampleRef(item.platformRef)) FileDetails(takenAt = item.exifDate, width = item.imageWidth, height = item.imageHeight)
+        if (isSampleRef(item.platformRef)) FileDetails(takenAt = item.exifDate, width = item.imageWidth, height = item.imageHeight, shot = item.shot, author = item.author)
         else files.readDetails(item)
 
     override suspend fun readStart(item: FileItem, limit: Int): ByteArray? =
         if (isSampleRef(item.platformRef)) null else files.readStart(item, limit)
+
+    override suspend fun readAll(item: FileItem, onPart: suspend (bytes: ByteArray, length: Int) -> Unit): Boolean =
+        !isSampleRef(item.platformRef) && files.readAll(item, onPart)
 
     override suspend fun scanRoot(
         rootRef: String,

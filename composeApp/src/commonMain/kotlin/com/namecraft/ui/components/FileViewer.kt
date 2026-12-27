@@ -181,6 +181,12 @@ private fun Details(item: FileItem, newName: String?, settings: AppSettings, loo
         known.title?.let { Fact(ViewerStrings.TITLE, it) }
         known.artist?.let { Fact(ViewerStrings.ARTIST, it) }
         known.album?.let { Fact(ViewerStrings.ALBUM, it) }
+        known.author?.let { Fact(ViewerStrings.AUTHOR, it) }
+        known.shot?.let { shot ->
+            listOfNotNull(shot.camera, shot.lens).takeIf { it.isNotEmpty() }?.let { Fact(ViewerStrings.CAMERA, it.joinToString(", ")) }
+            listOfNotNull(shot.aperture, shot.exposure?.replace('-', '/'), shot.iso?.let { "ISO $it" }, shot.focalLength)
+                .takeIf { it.isNotEmpty() }?.let { Fact(ViewerStrings.SHOT, it.joinToString(", ")) }
+        }
     }
 }
 

@@ -156,6 +156,7 @@ internal class LocalFolders : RenameOperations {
     suspend fun scan(rootRef: String, includeSubfolders: Boolean, onProgress: (Int) -> Unit): List<FileItem> {
         val items = mutableListOf<FileItem>()
         val pending = ArrayDeque(listOf(rootRef to 0))
+        val rootName = folders[rootRef]?.let(::jsName) ?: ""
         while (pending.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             val (folderRef, depth) = pending.removeFirst()
@@ -176,6 +177,7 @@ internal class LocalFolders : RenameOperations {
                     name = name.content,
                     parentRef = folderRef,
                     relativeParentPath = folderRef.removePrefix(rootRef).removePrefix("/"),
+                    parentPath = rootName + folderRef.removePrefix(rootRef),
                     isDirectory = isDirectory.boolean,
                     isHidden = name.content.startsWith('.'),
                     sizeBytes = size.double.toLong(),
@@ -212,6 +214,20 @@ internal class LocalFolders : RenameOperations {
     suspend fun readStart(item: FileItem, limit: Int): ByteArray? {
         val folder = folders[item.parentRef] ?: return null
         return readBytes(jsFile(folder, item.name).await<JsAny>(), 0, limit)
+    }
+
+    suspend fun readAll(item: FileItem, onPart: suspend (bytes: ByteArray, length: Int) -> Unit): Boolean {
+        val folder = folders[item.parentRef] ?: return false
+        val file = jsFile(folder, item.name).await<JsAny>()
+        var offset = 0L
+        while (offset < item.sizeBytes) {
+            currentCoroutineContext().ensureActive()
+            val part = readBytes(file, offset, 1024 * 1024)
+            if (part.isEmpty()) return false
+            onPart(part, part.size)
+            offset += part.size
+        }
+        return true
     }
 
     private suspend fun readBytes(file: JsAny, offset: Long, length: Int): ByteArray {

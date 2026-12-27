@@ -3,6 +3,7 @@ package com.namecraft.state
 import com.namecraft.APP_VERSION
 import com.namecraft.engine.DateFormatter
 import com.namecraft.engine.DetailsReader
+import com.namecraft.engine.FilterEngine
 import com.namecraft.engine.JournalRecovery
 import com.namecraft.engine.LogRenameJournal
 import com.namecraft.engine.NameList
@@ -37,6 +38,7 @@ import com.namecraft.model.InsertRule
 import com.namecraft.model.LogLevel
 import com.namecraft.model.NumberScope
 import com.namecraft.model.NumberingRule
+import com.namecraft.model.PartRule
 import com.namecraft.model.PresetBundle
 import com.namecraft.model.PreviewItem
 import com.namecraft.model.PreviewSummary
@@ -106,6 +108,7 @@ enum class RuleKind {
     NUMBERING,
     EXTENSION,
     TRIM_CLEAN,
+    PART,
 }
 
 /** What slides in from the right, one at a time. */
@@ -390,7 +393,7 @@ class NameCraftController(
                 it.copy(allItems = it.allItems.sortedWith(NaturalOrder.fileItems(after)), manualOrder = null).withOutdatedPreview()
             }
         }
-        val namesAffected = after.takenNames != before.takenNames || after.copySuffix != before.copySuffix ||
+        val namesAffected = after.takenNames != before.takenNames || after.copySuffix != before.copySuffix || after.keepMatching != before.keepMatching ||
             after.includeHidden != before.includeHidden || after.allowTransfer != before.allowTransfer ||
             after.allowFileChanges != before.allowFileChanges
         if (reordered || namesAffected) schedulePreview(immediate = true)
@@ -777,6 +780,7 @@ class NameCraftController(
             RuleKind.NUMBERING -> NumberingRule(id = id)
             RuleKind.EXTENSION -> ExtensionRule(id = id)
             RuleKind.TRIM_CLEAN -> TrimCleanRule(id = id)
+            RuleKind.PART -> PartRule(id = id)
         }
         _state.update { it.copy(advancedRules = it.advancedRules + newRule, rulesApplied = false) }
         schedulePreview(immediate = true)
@@ -1264,7 +1268,7 @@ class NameCraftController(
     private fun newToken() = "${currentTimeMillis()}_${ruleIdCounter++}"
 
     private fun NameCraftUiState.afterNumbering(before: NameCraftUiState): NameCraftUiState =
-        if (settings.continueNumbering) withNumberingAfter(before.previewItems.count { !it.isExcluded }) else this
+        if (settings.continueNumbering) withNumberingAfter(before.summary.numberedCount) else this
 
     /** Moves every active numbering on by [count] items, so the next batch carries on from there. */
     private fun NameCraftUiState.withNumberingAfter(count: Int): NameCraftUiState {
@@ -1367,6 +1371,7 @@ class NameCraftController(
             // Back to the UI scope, which owns the preview job.
             scope.launch {
                 details.clear()
+                hashes.clear()
                 schedulePreview(immediate = true)
                 // Not yet done when a transfer went on right at the start.
                 reopenLastFolder()
@@ -1409,27 +1414,68 @@ class NameCraftController(
 
     /** Details read so far, so that an interrupted preview does not start over. Used on the UI scope only. */
     private val details = HashMap<String, FileDetails?>()
+    private val hashes = HashMap<String, Map<String, String>?>()
 
     /**
      * The items of [snap], with what is written inside the files when a rule, the order or a new
      * date needs it. Reading takes a while, so nothing else ever asks for it.
      */
-    private suspend fun withDetails(snap: NameCraftUiState): List<FileItem> {
+    private suspend fun withDetails(snap: NameCraftUiState): List<FileItem> = withHashes(snap, withInsides(snap))
+
+    private suspend fun withInsides(snap: NameCraftUiState): List<FileItem> {
         val needed = snap.settings.sortKey == SortKey.TAKEN ||
             snap.activeFileChanges.time == TimeSource.TAKEN ||
             RuleEngine.needsDetails(snap.activeRules)
         if (!needed) return snap.allItems
-        fun key(item: FileItem) = "${item.id}|${item.sizeBytes}|${item.lastModifiedMillis}"
         val unread = snap.allItems.filter { !it.hasDetails && !it.isDirectory && DetailsReader.canRead(it.name) }
         if (unread.isEmpty()) return snap.allItems
+        readInto(details, unread, DETAILS_AT_ONCE, { it.version }) { fileSystem.readDetails(it) }
+        var items = snap.allItems.map { item ->
+            if (item.hasDetails || item.version !in details) item
+            else details[item.version]?.let(item::with) ?: item.copy(hasDetails = true)
+        }
+        if (snap.settings.sortKey == SortKey.TAKEN && snap.manualOrder == null) {
+            items = items.sortedWith(NaturalOrder.fileItems(snap.settings))
+        }
+        _state.update { if (it.allItems === snap.allItems) it.copy(allItems = items) else it }
+        return items
+    }
+
+    /** Checksums need the whole file, so only those that get one are read. */
+    private suspend fun withHashes(snap: NameCraftUiState, items: List<FileItem>): List<FileItem> {
+        val kinds = if (snap.rulesApplied) emptySet() else RuleEngine.neededHashes(snap.activeRules)
+        if (kinds.isEmpty()) return items
+        val wanted = FilterEngine.filter(items, snap.includeHidden, snap.activeTarget, snap.filterQuery)
+            .filter { !it.isDirectory && it.id !in snap.excluded }
+        val names = kinds.map { it.token }.sorted().joinToString()
+        fun key(item: FileItem) = "$names|${item.version}"
+        readInto(hashes, wanted, HASHES_AT_ONCE, ::key) { item ->
+            val running = kinds.associateWith { it.start() }
+            val isRead = fileSystem.readAll(item) { bytes, length -> running.values.forEach { it.add(bytes, length) } }
+            if (isRead) running.entries.associate { (kind, hash) -> kind.token to hash.hex() } else null
+        }
+        return items.map { item -> hashes[key(item)]?.let { item.copy(hashes = it) } ?: item }
+    }
+
+    private val FileItem.version get() = "$id|$sizeBytes|$lastModifiedMillis"
+
+    /** Fills [known] with what [read] finds in those of the [items] that are still missing there. */
+    private suspend fun <T> readInto(
+        known: MutableMap<String, T?>,
+        items: List<FileItem>,
+        atOnce: Int,
+        key: (FileItem) -> String,
+        read: suspend (FileItem) -> T?,
+    ) {
+        val missing = items.filter { key(it) !in known }
         try {
-            for (part in unread.filter { key(it) !in details }.chunked(DETAILS_AT_ONCE)) {
-                _state.update { it.copy(detailsDone = details.size, detailsTotal = unread.size) }
+            missing.chunked(atOnce).forEachIndexed { index, part ->
+                _state.update { it.copy(detailsDone = items.size - missing.size + index * atOnce, detailsTotal = items.size) }
                 val found = coroutineScope {
                     part.map { item ->
                         async(Dispatchers.Default) {
                             try {
-                                fileSystem.readDetails(item)
+                                read(item)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Throwable) {
@@ -1439,20 +1485,11 @@ class NameCraftController(
                         }
                     }.awaitAll()
                 }
-                part.forEachIndexed { i, item -> details[key(item)] = found[i] }
+                part.forEachIndexed { i, item -> known[key(item)] = found[i] }
             }
         } finally {
             _state.update { it.copy(detailsDone = 0, detailsTotal = 0) }
         }
-        var items = snap.allItems.map { item ->
-            if (item.hasDetails || key(item) !in details) item
-            else details[key(item)]?.let(item::with) ?: item.copy(hasDetails = true)
-        }
-        if (snap.settings.sortKey == SortKey.TAKEN && snap.manualOrder == null) {
-            items = items.sortedWith(NaturalOrder.fileItems(snap.settings))
-        }
-        _state.update { if (it.allItems === snap.allItems) it.copy(allItems = items) else it }
-        return items
     }
 
     private fun schedulePreview(immediate: Boolean = false) {
@@ -1478,6 +1515,7 @@ class NameCraftController(
                     manualNames = snap.manualNames,
                     destination = snap.activeTransfer,
                     changes = snap.activeFileChanges,
+                    keepsMatching = snap.settings.keepMatching,
                     checkCancelled = { ensureActive() },
                 )
             }
@@ -1503,6 +1541,7 @@ class NameCraftController(
         private const val KEY_TRANSFER = "transfer_journal"
         private const val MAX_LOG_ENTRIES = 5_000
         private const val DETAILS_AT_ONCE = 16
+        private const val HASHES_AT_ONCE = 4
         private const val PREVIEW_DEBOUNCE_MS = 45L
         private const val SESSION_DEBOUNCE_MS = 400L
     }

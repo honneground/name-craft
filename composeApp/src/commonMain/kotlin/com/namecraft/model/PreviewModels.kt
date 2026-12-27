@@ -67,4 +67,6 @@ data class PreviewSummary(
     val changedCount: Int = 0,
     val blockingCount: Int = 0,
     val warningCount: Int = 0,
+    /** How many numbers the batch takes; files that are kept together share one. */
+    val numberedCount: Int = 0,
 )

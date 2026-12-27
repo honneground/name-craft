@@ -13,6 +13,8 @@ object FilterEngine {
      * - Wildcard (`*` and `?`): `IMG_*.jpg`
      * - Comma-separated extensions: `.jpg, .png` or `jpg, png` when prefixed with dot
      * - Exclusion with an exclamation mark: `!draft` or `*.jpg, !IMG_*`
+     * - Length of the name: `length>60`
+     * - Regular expression, for the whole query: `/IMG_\\d+/` or `!/IMG_\\d+/`
      */
     fun filter(
         items: List<FileItem>,
@@ -21,18 +23,55 @@ object FilterEngine {
         query: String,
     ): List<FileItem> {
         val trimmed = query.trim()
-        val (unwanted, wanted) = trimmed.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }.partition { it.startsWith('!') }
+        if (isRegex(trimmed)) {
+            val regex = regexOf(trimmed) ?: return emptyList()
+            val isWanted = !trimmed.startsWith('!')
+            return try {
+                items.filter { it.isShown(includeHidden, target) && regex.containsMatchIn(BudgetedInput(it.name)) == isWanted }
+            } catch (_: RegexTooComplexException) {
+                emptyList()
+            }
+        }
+        val (sized, others) = trimmed.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }.partition { lengthRegex.matches(it) }
+        val lengths = sized.map(::lengthMatcher)
+        val (unwanted, wanted) = others.partition { it.startsWith('!') }
         val matcher = if (wanted.isEmpty()) null else buildMatcher(wanted.joinToString(","))
         val excluding = unwanted.map { it.drop(1).trim() }.filter { it.isNotEmpty() }.map(::buildMatcher)
 
         return items.filter { item ->
-            if (!includeHidden && item.isHidden) return@filter false
-            when (target) {
-                RenameTarget.FILES_ONLY -> if (item.isDirectory) return@filter false
-                RenameTarget.FOLDERS_ONLY -> if (!item.isDirectory) return@filter false
-                RenameTarget.BOTH -> Unit
-            }
-            (matcher?.invoke(item) ?: true) && excluding.none { it(item) }
+            item.isShown(includeHidden, target) && lengths.all { it(item.name.length) } && (matcher?.invoke(item) ?: true) && excluding.none { it(item) }
+        }
+    }
+
+    private fun FileItem.isShown(includeHidden: Boolean, target: RenameTarget) = (includeHidden || !isHidden) && when (target) {
+        RenameTarget.FILES_ONLY -> !isDirectory
+        RenameTarget.FOLDERS_ONLY -> isDirectory
+        RenameTarget.BOTH -> true
+    }
+
+    // No name has a slash in it, so nothing else can begin like this.
+    private fun isRegex(query: String) = query.startsWith("/") || query.startsWith("!/")
+
+    private fun regexOf(query: String): Regex? = try {
+        Regex(query.removePrefix("!").drop(1).removeSuffix("/"), RegexOption.IGNORE_CASE)
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Whether [query] is a regular expression that does not work, or not yet. */
+    fun isBroken(query: String): Boolean = query.trim().let { isRegex(it) && regexOf(it) == null }
+
+    private val lengthRegex = Regex("""length\s*(<=|>=|<|>|=)\s*(\d{1,5})""", RegexOption.IGNORE_CASE)
+
+    private fun lengthMatcher(text: String): (Int) -> Boolean {
+        val (sign, digits) = lengthRegex.matchEntire(text)!!.destructured
+        val limit = digits.toInt()
+        return when (sign) {
+            "<" -> { length -> length < limit }
+            "<=" -> { length -> length <= limit }
+            ">" -> { length -> length > limit }
+            ">=" -> { length -> length >= limit }
+            else -> { length -> length == limit }
         }
     }
 

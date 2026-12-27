@@ -30,6 +30,7 @@ enum class NumberStyle {
     DIGITS,
     LETTERS,
     CAPITALS,
+    ROMAN,
 }
 
 @Serializable
@@ -40,6 +41,25 @@ enum class RemoveMode {
     WORD,
     BRACKETS,
     ALL,
+    CHARACTERS,
+    BEFORE,
+    AFTER,
+}
+
+/** Letters and marks of all scripts are [LETTERS]; [SYMBOLS] is what is no letter, digit or space. */
+@Serializable
+enum class CharKind {
+    DIGITS,
+    LETTERS,
+    SYMBOLS,
+    NOT_ENGLISH,
+}
+
+@Serializable
+enum class PartMode {
+    POSITIONS,
+    BETWEEN,
+    WHOLE,
 }
 
 @Serializable
@@ -74,6 +94,9 @@ sealed interface RenameRule {
 }
 
 @Serializable
+data class ReplacePair(val find: String = "", val replace: String = "")
+
+@Serializable
 @SerialName("replace")
 data class ReplaceRule(
     override val id: String,
@@ -83,7 +106,11 @@ data class ReplaceRule(
     val replace: String = "",
     val caseSensitive: Boolean = false,
     val replaceAll: Boolean = true,
-) : RenameRule
+    /** Further texts, replaced in the same go. */
+    val more: List<ReplacePair> = emptyList(),
+) : RenameRule {
+    val pairs: List<ReplacePair> get() = listOf(ReplacePair(find, replace)) + more
+}
 
 @Serializable
 @SerialName("regex")
@@ -123,6 +150,13 @@ data class RemoveRule(
     val word: String = "",
     val caseSensitive: Boolean = false,
     val bracketType: BracketType = BracketType.ALL,
+    /** Used with [RemoveMode.CHARACTERS], together with [chars]. */
+    val kinds: Set<CharKind> = emptySet(),
+    val chars: String = "",
+    /** With [RemoveMode.BEFORE] and [RemoveMode.AFTER], whether [word] itself goes as well. */
+    val removesWord: Boolean = false,
+    /** Looks for [word] from the end of the name. */
+    val lastMatch: Boolean = false,
 ) : RenameRule
 
 @Serializable
@@ -132,6 +166,8 @@ data class CaseRule(
     override val enabled: Boolean = true,
     override val collapsed: Boolean = false,
     val mode: CaseMode = CaseMode.LOWER,
+    /** Words that keep the spelling they have here. */
+    val exceptions: String = "",
 ) : RenameRule
 
 @Serializable
@@ -171,6 +207,22 @@ data class TrimCleanRule(
     val collapseSpaces: Boolean = true,
     val removeIllegalChars: Boolean = false,
     val illegalReplacement: String = "_",
+    val removeAccents: Boolean = false,
+) : RenameRule
+
+/** Limits the rules after it to a part of the name, up to the next rule of this kind. */
+@Serializable
+@SerialName("part")
+data class PartRule(
+    override val id: String,
+    override val enabled: Boolean = true,
+    override val collapsed: Boolean = false,
+    val mode: PartMode = PartMode.POSITIONS,
+    /** Negative positions count from the end, and an [end] of 0 is the end of the name. */
+    val start: Int = 0,
+    val end: Int = 0,
+    val after: String = "",
+    val before: String = "",
 ) : RenameRule
 
 @Serializable
@@ -267,6 +319,7 @@ fun RenameRule.withEnabled(enabled: Boolean): RenameRule = when (this) {
     is NumberingRule -> copy(enabled = enabled)
     is ExtensionRule -> copy(enabled = enabled)
     is TrimCleanRule -> copy(enabled = enabled)
+    is PartRule -> copy(enabled = enabled)
 }
 
 fun RenameRule.withCollapsed(collapsed: Boolean): RenameRule = when (this) {
@@ -278,6 +331,7 @@ fun RenameRule.withCollapsed(collapsed: Boolean): RenameRule = when (this) {
     is NumberingRule -> copy(collapsed = collapsed)
     is ExtensionRule -> copy(collapsed = collapsed)
     is TrimCleanRule -> copy(collapsed = collapsed)
+    is PartRule -> copy(collapsed = collapsed)
 }
 
 fun RenameRule.withId(id: String): RenameRule = when (this) {
@@ -289,4 +343,5 @@ fun RenameRule.withId(id: String): RenameRule = when (this) {
     is NumberingRule -> copy(id = id)
     is ExtensionRule -> copy(id = id)
     is TrimCleanRule -> copy(id = id)
+    is PartRule -> copy(id = id)
 }

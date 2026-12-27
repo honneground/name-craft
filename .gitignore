@@ -37,3 +37,6 @@ Desktop.ini
 # Wasm / Node
 kotlin-js-store/
 node_modules/
+
+# Notes on the work in progress, only on this computer
+MILESTONES.local.md

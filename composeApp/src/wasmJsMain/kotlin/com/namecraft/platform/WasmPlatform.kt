@@ -14,6 +14,12 @@ private external fun jsDateNow(): Double
 @JsFun("(ms) => -new Date(ms).getTimezoneOffset() * 60000")
 private external fun jsUtcOffsetMillis(epochMillis: Double): Double
 
+@OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+@JsFun("(text) => text.normalize('NFD')")
+private external fun jsDecomposed(text: String): String
+
+actual fun decomposed(text: String): String = jsDecomposed(text)
+
 class WasmFileSystem : PlatformFileSystem {
     private val localFolders = LocalFolders()
 
@@ -34,6 +40,9 @@ class WasmFileSystem : PlatformFileSystem {
     override suspend fun readDetails(item: FileItem): FileDetails? = localFolders.readDetails(item)
 
     override suspend fun readStart(item: FileItem, limit: Int): ByteArray? = localFolders.readStart(item, limit)
+
+    override suspend fun readAll(item: FileItem, onPart: suspend (bytes: ByteArray, length: Int) -> Unit): Boolean =
+        localFolders.readAll(item, onPart)
 
     override suspend fun pickDirectory(
         includeSubfolders: Boolean,

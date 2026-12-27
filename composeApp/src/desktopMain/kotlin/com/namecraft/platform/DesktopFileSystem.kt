@@ -118,6 +118,13 @@ class DesktopFileSystem : PlatformFileSystem {
         Files.newInputStream(path).use { it.readNBytes(limit) }
     }
 
+    override suspend fun readAll(item: FileItem, onPart: suspend (bytes: ByteArray, length: Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val path = Paths.get(item.platformRef)
+        if (!Files.isRegularFile(path)) return@withContext false
+        Files.newInputStream(path).use { it.readParts(onPart) }
+        true
+    }
+
     override suspend fun pickDirectory(
         includeSubfolders: Boolean,
         onProgress: (scannedCount: Int) -> Unit,

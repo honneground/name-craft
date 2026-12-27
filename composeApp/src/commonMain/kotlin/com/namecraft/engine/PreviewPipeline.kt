@@ -10,6 +10,7 @@ import com.namecraft.model.PreviewItem
 import com.namecraft.model.PreviewSummary
 import com.namecraft.model.RenameRule
 import com.namecraft.model.RenameTarget
+import com.namecraft.model.splitName
 
 data class PreviewOutput(
     val allItems: List<PreviewItem>,
@@ -34,6 +35,8 @@ object PreviewPipeline {
         destination: Destination? = null,
         /** New dates and attributes, for every item of the batch. */
         changes: FileChanges = FileChanges(),
+        /** Files with the same name but another extension share their new name and number. */
+        keepsMatching: Boolean = false,
         checkCancelled: () -> Unit = {},
     ): PreviewOutput {
         val shown = FilterEngine.filter(
@@ -45,12 +48,30 @@ object PreviewPipeline {
         val matched = if (excluded.isEmpty()) shown else shown.filter { it.id !in excluded }
         val pipeline = RuleEngine.compile(rules)
 
+        val leaders = if (keepsMatching) MatchingFiles.leaders(matched) else emptyMap()
         val perFolder = HashMap<String, Int>()
-        val results = matched.mapIndexed { i, item ->
+        var numberedCount = 0
+        val led = HashMap<String, Triple<Int, Int, RuleApplicationResult>>()
+        fun resultOf(item: FileItem, index: Int, folderIndex: Int) = manualNames[item.id]
+            ?.let { RuleApplicationResult(it, emptyList(), splitName(it, item.isDirectory).first) }
+            ?: pipeline.apply(item, index, folderIndex)
+        // Numbers go by the order of the list, so the first of the files that belong together takes one for all.
+        for (item in matched) {
             checkCancelled()
+            val leader = leaders[item.id] ?: item
+            if (leader.id in led) continue
             val folderIndex = perFolder[item.parentRef] ?: 0
             perFolder[item.parentRef] = folderIndex + 1
-            manualNames[item.id]?.let { RuleApplicationResult(it, emptyList()) } ?: pipeline.apply(item, i, folderIndex)
+            led[leader.id] = Triple(numberedCount, folderIndex, resultOf(leader, numberedCount, folderIndex))
+            numberedCount++
+        }
+        val results = matched.map { item ->
+            checkCancelled()
+            val leader = leaders[item.id] ?: item
+            val (index, folderIndex, lead) = led.getValue(leader.id)
+            if (leader.id == item.id) return@map lead
+            val own = resultOf(item, index, folderIndex)
+            if (item.id in manualNames) own else MatchingFiles.follow(item, own, leader, lead)
         }
 
         // Checked where the items will be, not where they are.
@@ -114,6 +135,7 @@ object PreviewPipeline {
                 changedCount = changedCount,
                 blockingCount = blockingCount,
                 warningCount = warningCount,
+                numberedCount = numberedCount,
             ),
         )
     }

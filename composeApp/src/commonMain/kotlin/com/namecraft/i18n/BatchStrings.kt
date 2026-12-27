@@ -5,6 +5,8 @@ import com.namecraft.state.BatchKind
 
 /** Copy around the list of items and what happens to them. */
 object BatchStrings {
+    const val FILTER_EXAMPLES = "!draft, length>60, /IMG_\\d+/"
+
     private fun items(count: Int) = if (count == 1) "1 item" else "$count items"
 
     private fun verb(kind: BatchKind) = when (kind) {
