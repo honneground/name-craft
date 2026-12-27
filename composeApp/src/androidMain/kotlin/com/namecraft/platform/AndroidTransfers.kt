@@ -30,9 +30,14 @@ internal class AndroidTransfers(
 
     override suspend fun pickDestination(): Destination? {
         val picked = pickFolder() ?: return null
-        val tree = Uri.parse(picked.ref)
-        val ref = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)).toString()
+        val ref = folderRef(picked.ref)
         return Destination(ref, picked.label, namesIn(ref) ?: throw IOException("This folder cannot be read"))
+    }
+
+    override suspend fun folderRef(rootRef: String): String {
+        val tree = Uri.parse(rootRef)
+        if (!DocumentsContract.isTreeUri(tree)) return rootRef
+        return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)).toString()
     }
 
     /** Files that were picked one by one have no folder to look into, and none that could be away. */
@@ -94,11 +99,34 @@ internal class AndroidTransfers(
         list(folderRef)[name]?.let { DocumentsContract.buildDocumentUriUsingTree(Uri.parse(folderRef), it).toString() }
     }
 
+    override suspend fun subfolder(folderRef: String, name: String): String? =
+        child(folderRef, name)?.takeIf { ref -> storage { fieldOf(ref, Document.COLUMN_MIME_TYPE) } == Document.MIME_TYPE_DIR }
+
+    override suspend fun createFolder(folderRef: String, name: String): String = storage {
+        val created = DocumentsContract.createDocument(resolver, Uri.parse(folderRef), Document.MIME_TYPE_DIR, name)
+            ?: throw IOException("the folder does not take new folders")
+        if (nameOf(created.toString()) != name) {
+            // The system made one with another name, because this one is taken or not allowed.
+            removeEmptyFolder(created.toString(), folderRef)
+            throw IOException("a folder cannot be named \"$name\" here")
+        }
+        created.toString()
+    }
+
+    /** Android deletes folders with all that is in them, so it is only asked to when there is nothing. */
+    override suspend fun removeEmptyFolder(ref: String, parentRef: String) = storage {
+        if (list(ref).isEmpty()) DocumentsContract.deleteDocument(resolver, Uri.parse(ref))
+        Unit
+    }
+
     /** Within a volume the system only changes the folder a file is in, so that even large videos move at once. */
     override suspend fun moveDirectly(itemRef: String, itemFolderRef: String, folderRef: String, newName: String): String? = storage {
         val volume = volumeOf(itemRef)
         if (volume == null || volume != volumeOf(folderRef) || volume != volumeOf(itemFolderRef)) return@storage null
         val name = nameOf(itemRef) ?: return@storage null
+        if (DocumentsContract.getDocumentId(Uri.parse(itemFolderRef)) == DocumentsContract.getDocumentId(Uri.parse(folderRef))) {
+            return@storage renames.rename(itemRef, newName).getOrThrow()
+        }
         // It arrives under its old name, which must be free there as well.
         val moved = relocate(itemRef, itemFolderRef, folderRef) ?: return@storage null
         if (name == newName) return@storage moved
@@ -123,8 +151,10 @@ internal class AndroidTransfers(
         return DocumentsContract.getDocumentId(uri).substringBefore(':', "").ifEmpty { null }
     }
 
-    private fun nameOf(ref: String): String? =
-        resolver.query(Uri.parse(ref), arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)
+    private fun nameOf(ref: String): String? = fieldOf(ref, Document.COLUMN_DISPLAY_NAME)
+
+    private fun fieldOf(ref: String, column: String): String? =
+        resolver.query(Uri.parse(ref), arrayOf(column), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
 
     override suspend fun createPart(folderRef: String, name: String): String = storage {

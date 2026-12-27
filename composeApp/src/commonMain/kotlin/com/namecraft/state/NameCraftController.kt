@@ -13,6 +13,7 @@ import com.namecraft.engine.PreviewPipeline
 import com.namecraft.engine.RefRemapper
 import com.namecraft.engine.RenameJournal
 import com.namecraft.engine.RuleEngine
+import com.namecraft.engine.TargetFolders
 import com.namecraft.engine.TransferJob
 import com.namecraft.engine.TransferJournal
 import com.namecraft.engine.TransferKind
@@ -34,6 +35,7 @@ import com.namecraft.model.ExtensionRule
 import com.namecraft.model.FileChanges
 import com.namecraft.model.FileDetails
 import com.namecraft.model.FileItem
+import com.namecraft.model.FolderPlan
 import com.namecraft.model.InsertRule
 import com.namecraft.model.LogLevel
 import com.namecraft.model.NumberScope
@@ -196,7 +198,19 @@ data class NameCraftUiState(
     val activeTransfer: Destination?
         get() = transfer.destination?.takeIf {
             settings.allowTransfer && canTransfer && !rulesApplied && transfer.mode in transferModes && transfer.mode != TransferMode.NONE
+        }?.let {
+            it.copy(
+                folders = transfer.folders,
+                template = transfer.template,
+                canStay = transfer.mode == TransferMode.MOVE && it.openedAs != null && it.openedAs == rootRef,
+            )
         }
+
+    /** What has to be known about the files, for their names and for the folders they go to. */
+    val templates: List<RenameRule>
+        get() = activeRules + listOfNotNull(
+            activeTransfer?.takeIf { it.folders == FolderPlan.TEMPLATE }?.let { InsertRule("folders", text = it.template) },
+        )
 
     val transferModes: List<TransferMode>
         get() = TransferMode.entries.filter { it != TransferMode.MOVE || canMoveAway }
@@ -521,11 +535,30 @@ class NameCraftController(
         schedulePreview(immediate = true)
     }
 
-    fun pickDestination() {
+    fun setFolderPlan(plan: FolderPlan) = updateTransfer { it.copy(folders = plan) }
+
+    fun setFolderTemplate(template: String) = updateTransfer { it.copy(template = template) }
+
+    private fun updateTransfer(change: (Transfer) -> Transfer) {
+        _state.update { it.copy(transfer = change(it.transfer), rulesApplied = false) }
+        schedulePreview()
+    }
+
+    private suspend fun openedFolder(transfers: TransferOperations): Destination? {
+        val snap = _state.value
+        val ref = transfers.folderRef(snap.rootRef ?: return null)
+        return Destination(ref, snap.rootLabel ?: "", transfers.namesIn(ref) ?: error("This folder cannot be read"))
+    }
+
+    /** With [opened], the folder that is open is the destination, too. */
+    fun pickDestination(opened: Boolean = false) {
         val transfers = fileSystem.transfers ?: return
         scope.launch {
             try {
-                val picked = transfers.pickDestination()
+                val picked = (if (opened) openedFolder(transfers) else transfers.pickDestination())?.let { picked ->
+                    val root = _state.value.rootRef?.takeIf { _state.value.canMoveAway }
+                    if (root != null && transfers.folderRef(root) == picked.ref) picked.copy(openedAs = root) else picked
+                }
                 _state.update {
                     when {
                         // In one step, so that nobody sees the new folder next to a preview that does not know it.
@@ -1359,7 +1392,7 @@ class NameCraftController(
                         isExecuting = false,
                         isPausing = false,
                         transfer = if (taken == null) it.transfer
-                        else it.transfer.copy(destination = it.transfer.destination?.copy(takenNames = taken)),
+                        else it.transfer.copy(destination = it.transfer.destination?.copy(takenNames = taken, takenBelow = emptyMap())),
                         allItems = source?.items?.arranged() ?: it.allItems,
                         occupiedNames = source?.occupiedNames ?: it.occupiedNames,
                     ).withOutdatedPreview()
@@ -1425,7 +1458,7 @@ class NameCraftController(
     private suspend fun withInsides(snap: NameCraftUiState): List<FileItem> {
         val needed = snap.settings.sortKey == SortKey.TAKEN ||
             snap.activeFileChanges.time == TimeSource.TAKEN ||
-            RuleEngine.needsDetails(snap.activeRules)
+            RuleEngine.needsDetails(snap.templates)
         if (!needed) return snap.allItems
         val unread = snap.allItems.filter { !it.hasDetails && !it.isDirectory && DetailsReader.canRead(it.name) }
         if (unread.isEmpty()) return snap.allItems
@@ -1443,7 +1476,7 @@ class NameCraftController(
 
     /** Checksums need the whole file, so only those that get one are read. */
     private suspend fun withHashes(snap: NameCraftUiState, items: List<FileItem>): List<FileItem> {
-        val kinds = if (snap.rulesApplied) emptySet() else RuleEngine.neededHashes(snap.activeRules)
+        val kinds = if (snap.rulesApplied) emptySet() else RuleEngine.neededHashes(snap.templates)
         if (kinds.isEmpty()) return items
         val wanted = FilterEngine.filter(items, snap.includeHidden, snap.activeTarget, snap.filterQuery)
             .filter { !it.isDirectory && it.id !in snap.excluded }
@@ -1502,7 +1535,7 @@ class NameCraftController(
             }
             val snap = _state.value
             val items = withDetails(snap)
-            val output = withContext(Dispatchers.Default) {
+            suspend fun compute(destination: Destination?) = withContext(Dispatchers.Default) {
                 PreviewPipeline.compute(
                     allItems = items,
                     rules = if (snap.rulesApplied) emptyList() else snap.activeRules,
@@ -1513,15 +1546,26 @@ class NameCraftController(
                     copySuffix = snap.settings.copySuffix.takeIf { snap.settings.takenNames == TakenNamePolicy.ADD_NUMBER },
                     excluded = snap.excluded,
                     manualNames = snap.manualNames,
-                    destination = snap.activeTransfer,
+                    destination = destination,
                     changes = snap.activeFileChanges,
                     keepsMatching = snap.settings.keepMatching,
                     checkCancelled = { ensureActive() },
                 )
             }
+            var destination = snap.activeTransfer
+            var output = compute(destination)
+            val unseen = if (destination == null) emptyList()
+            else output.allItems.map { it.folder }.distinct().filter { it.isNotEmpty() && it.lowercase() !in destination!!.takenBelow }
+            if (destination != null && unseen.isNotEmpty()) {
+                val names = withContext(Dispatchers.Default) { TargetFolders.look(destination!!, unseen, fileSystem.transfers!!) }
+                destination = destination.copy(takenBelow = destination.takenBelow + names)
+                output = compute(destination)
+            }
             _state.update {
                 if (it.previewRequest != snap.previewRequest) it
                 else it.copy(
+                    transfer = if (destination == null) it.transfer
+                    else it.transfer.copy(destination = it.transfer.destination?.copy(takenBelow = destination.takenBelow)),
                     previewItems = output.allItems,
                     summary = output.summary,
                     isPreviewStale = false,

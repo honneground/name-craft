@@ -646,13 +646,7 @@ internal fun PreviewRow(
                 if (settings.showIcons) Box(faded) { ItemIcon(entry.item) }
                 Column(faded) {
                     if (showPath && entry.item.relativeParentPath.isNotEmpty()) {
-                        Text(
-                            text = entry.item.relativeParentPath + "/",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        FolderPath(entry.item.relativeParentPath)
                     }
                     Name(entry.oldDiff, settings, entry.isChanged && !isWide, lines)
                     if (!isWide && entry.isChanged) NewName(entry, settings, lines)
@@ -722,13 +716,23 @@ private fun Detail(text: String, width: Dp, align: TextAlign) = Text(
 )
 
 @Composable
-private fun NewName(entry: PreviewItem, settings: AppSettings, lines: Int) = Row(
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Box(Modifier.weight(1f, fill = false)) { Name(entry.newDiff, settings, isSecondary = false, lines) }
-    if (entry.isManual) Icon(Icons.Rounded.Edit, BatchStrings.EDITED, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+private fun NewName(entry: PreviewItem, settings: AppSettings, lines: Int) = Column {
+    if (entry.folder.isNotEmpty()) FolderPath(entry.folder)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f, fill = false)) { Name(entry.newDiff, settings, isSecondary = false, lines) }
+        if (entry.isManual) Icon(Icons.Rounded.Edit, BatchStrings.EDITED, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+    }
 }
+
+/** Above the name of an item. */
+@Composable
+private fun FolderPath(path: String) = Text(
+    text = "$path/",
+    style = MaterialTheme.typography.labelSmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+)
 
 @Composable
 private fun Name(segments: List<DiffSegment>, settings: AppSettings, isSecondary: Boolean, lines: Int) {

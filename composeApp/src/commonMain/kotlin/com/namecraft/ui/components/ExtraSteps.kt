@@ -14,11 +14,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.namecraft.engine.ChangePlanner
 import com.namecraft.i18n.BatchStrings
+import com.namecraft.model.FolderPlan
 import com.namecraft.model.TimeSource
+import com.namecraft.model.Transfer
 import com.namecraft.model.TransferMode
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.NameCraftUiState
@@ -31,6 +34,7 @@ internal fun ExtraSteps(state: NameCraftUiState, controller: NameCraftController
     if (state.platformInfo.canChangeFiles && state.settings.allowFileChanges) ChangeStep(state, controller)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TransferStep(state: NameCraftUiState, controller: NameCraftController) {
     val transfer = state.transfer
@@ -62,9 +66,41 @@ private fun TransferStep(state: NameCraftUiState, controller: NameCraftControlle
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            AppButton(BatchStrings.CHOOSE, controller::pickDestination)
+            AppButton(BatchStrings.CHOOSE, { controller.pickDestination() })
         }
-        HintText(BatchStrings.TRANSFER_HINT)
+        if (state.canMoveAway && state.rootRef != null && transfer.destination?.openedAs != state.rootRef) {
+            Chip(BatchStrings.THIS_FOLDER) { controller.pickDestination(opened = true) }
+        }
+        FieldLabel(BatchStrings.FOLDERS)
+        Segmented(
+            options = FolderPlan.entries,
+            selected = transfer.folders,
+            onSelect = controller::setFolderPlan,
+            labelOf = {
+                when (it) {
+                    FolderPlan.NONE -> BatchStrings.FOLDERS_NONE
+                    FolderPlan.KEEP -> BatchStrings.FOLDERS_KEEP
+                    FolderPlan.TEMPLATE -> BatchStrings.FOLDERS_NEW
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        when (transfer.folders) {
+            FolderPlan.NONE -> HintText(BatchStrings.FOLDERS_NONE_HINT)
+            FolderPlan.KEEP -> if (!state.includeSubfolders) HintText(BatchStrings.FOLDERS_KEEP_HINT)
+            FolderPlan.TEMPLATE -> {
+                AppTextField(
+                    value = transfer.template,
+                    onValueChange = controller::setFolderTemplate,
+                    label = BatchStrings.TEMPLATE,
+                    placeholder = Transfer.DEFAULT_TEMPLATE,
+                    fontFamily = FontFamily.Monospace,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((label, template) in BatchStrings.TEMPLATES) Chip(label) { controller.setFolderTemplate(template) }
+                }
+            }
+        }
     }
 }
 

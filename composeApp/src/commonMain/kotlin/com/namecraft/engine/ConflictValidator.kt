@@ -20,6 +20,13 @@ object ConflictValidator {
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     )
 
+    /** The nearest name to [text] that a folder can have on every system. */
+    internal fun folderName(text: String): String {
+        val name = text.map { if (it.code < 0x20 || it in illegalChars) '_' else it }.joinToString("")
+            .trim().take(100).trimEnd('.', ' ').let { if (hasLoneSurrogate(it)) it.dropLast(1) else it }
+        return if (name.substringBefore('.').trimEnd(' ').uppercase() in reservedWindowsNames) "_$name" else name
+    }
+
     /**
      * Validates candidate rename results against naming rules, batch duplicates,
      * and collisions with non-selected siblings in the same parent directory.

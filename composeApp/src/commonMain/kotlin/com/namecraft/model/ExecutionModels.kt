@@ -23,7 +23,12 @@ data class UndoBatch(
     val timestampMillis: Long,
     val rootLabel: String,
     val mappings: List<RenameMapping>,
+    /** Folders that were made for the items, outer ones first. They go again when they are empty. */
+    val madeFolders: List<MadeFolder> = emptyList(),
 )
+
+@Serializable
+data class MadeFolder(val ref: String, val parentRef: String)
 
 enum class LogLevel {
     INFO,

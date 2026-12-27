@@ -114,7 +114,23 @@ object BatchStrings {
     const val MOVE = "Move"
     const val DESTINATION = "Into this folder"
     const val CHOOSE = "Choose"
-    const val TRANSFER_HINT = "Files only. Those from subfolders end up side by side."
+    const val THIS_FOLDER = "This folder"
+    const val FOLDERS = "Subfolders there"
+    const val FOLDERS_NONE = "None"
+    const val FOLDERS_KEEP = "Same as here"
+    const val FOLDERS_NEW = "New"
+    const val FOLDERS_NONE_HINT = "Files only. Those from subfolders end up side by side."
+    const val FOLDERS_KEEP_HINT = "Turn on Subfolders above the list to include the files in them."
+    const val TEMPLATE = "Folder names, with / between levels"
+    val TEMPLATES = listOf(
+        "Year / month" to "{exif_date:yyyy}/{exif_date:MM}",
+        "Day" to "{exif_date:yyyy-MM-dd}",
+        "First letter" to "{name:1}",
+        "Name" to "{name}",
+        "Type" to "{ext}",
+        "Artist / album" to "{artist}/{album}",
+        "Camera" to "{camera}",
+    )
 
     const val CHANGES = "Date and attributes"
     const val TIME = "Modified date"

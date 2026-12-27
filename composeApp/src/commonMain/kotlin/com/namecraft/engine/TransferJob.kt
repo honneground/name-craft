@@ -1,8 +1,9 @@
 package com.namecraft.engine
 
 import com.namecraft.model.Destination
-import com.namecraft.model.PreviewItem
 import com.namecraft.model.FileState
+import com.namecraft.model.MadeFolder
+import com.namecraft.model.PreviewItem
 import com.namecraft.model.StateChange
 import com.namecraft.model.UndoBatch
 import com.namecraft.platform.AppendLog
@@ -29,6 +30,10 @@ data class TransferEntry(
     val change: StateChange? = null,
     /** Dates and attributes as they were, to bring them back. */
     val before: FileState? = null,
+    /** The folder inside [folderRef] that it goes to: `2026/07`. */
+    val subfolder: String = "",
+    /** It is there already, and only its date or attributes change. */
+    val stays: Boolean = false,
 )
 
 /** Everything needed to carry on with a transfer after the program was closed. */
@@ -67,7 +72,7 @@ data class TransferJob(
             rootLabel = rootLabel,
             destinationLabel = destination.label,
             entries = items
-                .filter { it.isChanged && !it.hasBlockingIssue && !it.isExcluded && !it.item.isDirectory }
+                .filter { it.isAffected && !it.hasBlockingIssue && !it.isExcluded && !it.item.isDirectory }
                 .map {
                     TransferEntry(
                         sourceRef = it.item.platformRef,
@@ -79,6 +84,8 @@ data class TransferJob(
                         size = it.item.sizeBytes,
                         change = it.change,
                         before = if (it.change == null) null else states?.read(it.item.platformRef),
+                        subfolder = it.folder,
+                        stays = it.stays,
                     )
                 },
         )
@@ -123,7 +130,13 @@ enum class TransferState(val isSettled: Boolean = false) {
 }
 
 @Serializable
-data class TransferStep(val entry: Int, val state: TransferState, val ref: String = "")
+data class TransferStep(
+    val entry: Int,
+    val state: TransferState,
+    val ref: String = "",
+    /** The folder it is in, if that is not the one the job names. */
+    val folderRef: String = "",
+)
 
 /** How far a copy was found equal to its original. Holds as long as neither of them has changed. */
 @Serializable
@@ -138,6 +151,7 @@ private data class TransferNote(
     val of: Int = -1,
     val written: Long = 0,
     val check: TransferCheck? = null,
+    val made: MadeFolder? = null,
 )
 
 /** Who had an interrupted transfer go on. */
@@ -151,6 +165,7 @@ class TransferRecord(
     val isPaused: Boolean,
     /** How often it went on by itself since anything was last achieved. */
     val idleRuns: Int,
+    val madeFolders: List<MadeFolder> = emptyList(),
 ) {
     val settled get() = steps.count { it?.state?.isSettled == true }
 
@@ -174,6 +189,8 @@ class TransferJournal(private val log: AppendLog) {
     suspend fun written(entry: Int, upTo: Long) = note(TransferNote(of = entry, written = upTo))
     suspend fun checked(entry: Int, check: TransferCheck) = note(TransferNote(of = entry, check = check))
 
+    suspend fun made(folder: MadeFolder) = note(TransferNote(made = folder))
+
     private suspend fun note(note: TransferNote, durable: Boolean = false) = log.append(json.encodeToString(note), durable)
 
     companion object {
@@ -188,6 +205,7 @@ class TransferJournal(private val log: AppendLog) {
             val steps = MutableList<TransferStep?>(job.entries.size) { null }
             val checks = HashMap<Int, TransferCheck>()
             val written = HashMap<Int, Long>()
+            val made = mutableListOf<MadeFolder>()
             var isPaused = false
             var idleRuns = 0
             for (line in lines.drop(1)) {
@@ -204,6 +222,7 @@ class TransferJournal(private val log: AppendLog) {
                     idleRuns = if (note.run == TransferRun.USER) 0 else idleRuns + 1
                 }
                 if (note.paused) isPaused = true
+                note.made?.let { made += it }
                 // Writing the same part once more is no progress.
                 if (note.written > (written[note.of] ?: 0)) {
                     written[note.of] = note.written
@@ -214,7 +233,7 @@ class TransferJournal(private val log: AppendLog) {
                     checks[note.of] = note.check
                 }
             }
-            return TransferRecord(job, steps, checks, isPaused, idleRuns)
+            return TransferRecord(job, steps, checks, isPaused, idleRuns, made)
         }
     }
 }

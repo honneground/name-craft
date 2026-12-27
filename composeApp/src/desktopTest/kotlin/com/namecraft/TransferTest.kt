@@ -21,6 +21,7 @@ import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -71,12 +72,17 @@ abstract class TransferTestBase {
         private suspend fun <T> step(block: suspend () -> T): T {
             val dies = ++steps == killAt
             if (dies && before) throw Killed()
-            return block().also { if (dies) throw Killed() }
+            // Also when the step itself fails, as with a folder that is not empty.
+            val result = runCatching { block() }
+            if (dies) throw Killed()
+            return result.getOrThrow()
         }
 
         override fun checkpointAfter(offset: Long) = 4L * 1024 * 1024
         override suspend fun moveDirectly(itemRef: String, itemFolderRef: String, folderRef: String, newName: String) =
             if (otherDrive) null else step { real.moveDirectly(itemRef, itemFolderRef, folderRef, newName) }
+        override suspend fun createFolder(folderRef: String, name: String) = step { real.createFolder(folderRef, name) }
+        override suspend fun removeEmptyFolder(ref: String, parentRef: String) = step { real.removeEmptyFolder(ref, parentRef) }
         override suspend fun createPart(folderRef: String, name: String) = step { real.createPart(folderRef, name) }
         override suspend fun seal(itemRef: String, partRef: String) = step { real.seal(itemRef, partRef) }
         override suspend fun publish(partRef: String, folderRef: String, newName: String) = step { real.publish(partRef, folderRef, newName) }
@@ -91,7 +97,10 @@ abstract class TransferTestBase {
     }
 
     protected fun reset() {
-        for (folder in listOf(from, to)) folder.listFiles()!!.forEach { it.setWritable(true); it.delete() }
+        for (folder in listOf(from, to)) {
+            folder.walk().forEach { it.setWritable(true) }
+            folder.listFiles()!!.forEach { it.deleteRecursively() }
+        }
         File(from, "a.txt").writeText("a.txt")
         File(from, "big.bin").writeBytes(big)
         File(from, "empty").createNewFile()
@@ -102,9 +111,12 @@ abstract class TransferTestBase {
 
     protected val renamed = mapOf("a.txt" to "x.txt", "big.bin" to "big.bin", "empty" to "none")
 
-    protected suspend fun job(copies: Boolean, change: StateChange? = null): TransferJob {
+    /** Where the files go, by their old name. The second one is there already, and written differently. */
+    protected val sorted = mapOf("a.txt" to "2026/07", "big.bin" to "Old/x", "empty" to "2026")
+
+    protected suspend fun job(copies: Boolean, change: StateChange? = null, folders: Map<String, String> = emptyMap()): TransferJob {
         val items = DesktopFileSystem().scanRoot(from.path, false) {}.filter { it.name in renamed }.map {
-            PreviewItem(it, renamed.getValue(it.name), true, emptyList(), emptyList(), emptyList(), change = change)
+            PreviewItem(it, renamed.getValue(it.name), true, emptyList(), emptyList(), emptyList(), change = change, folder = folders[it.name] ?: "")
         }
         return TransferJob.of(items, Destination(to.path, "to"), copies, states, "from", "t1", 1L)
     }
@@ -121,7 +133,13 @@ abstract class TransferTestBase {
         return runner(job, ops, log, resumes = false, isPaused).apply { run() }
     }
 
-    protected fun content(folder: File) = folder.listFiles()!!.associate { it.name to it.readBytes().contentHashCode() }
+    /** Files by their path, and folders with a slash behind it. */
+    protected fun tree(folder: File) = folder.walk().filter { it != folder }.map { file ->
+        val path = file.relativeTo(folder).invariantSeparatorsPath
+        if (file.isDirectory) "$path/" to 0 else path to file.readBytes().contentHashCode()
+    }.toMap()
+
+    protected fun content(folder: File) = folder.listFiles()!!.filter { it.isFile }.associate { it.name to it.readBytes().contentHashCode() }
     protected fun hash(text: String) = text.toByteArray().contentHashCode()
 
     protected val source = mapOf("a.txt" to hash("a.txt"), "big.bin" to big.contentHashCode(), "empty" to hash(""), "stays.txt" to hash("stays.txt"))
@@ -399,5 +417,94 @@ class TransferTest : TransferTestBase() {
         } finally {
             far.deleteRecursively()
         }
+    }
+}
+
+/** Moves files into folders that have to be made first, and back again. */
+class InterruptedFoldersTest : TransferTestBase() {
+    private val there = mapOf(
+        "mine.txt" to hash("mine.txt"), "old/" to 0, "old/x/" to 0, "old/x/big.bin" to big.contentHashCode(),
+        "2026/" to 0, "2026/none" to hash(""), "2026/07/" to 0, "2026/07/x.txt" to hash("a.txt"),
+    )
+    private val before = mapOf("mine.txt" to hash("mine.txt"), "old/" to 0)
+
+    /** Dies at every step of the way there or back, goes on, and ends as if nothing had happened. */
+    private fun everywhere(otherDrive: Boolean) = runBlocking {
+        val log = MemoryLog()
+        suspend fun setUp() {
+            reset()
+            File(to, "old").mkdirs()
+            log.lines.clear()
+        }
+        suspend fun there(ops: Ops): TransferRunner {
+            setUp()
+            return start(job(copies = false, folders = sorted), ops, log)
+        }
+        suspend fun back(ops: Ops) {
+            val batch = there(Ops(otherDrive = false)).result().undoBatch!!
+            log.lines.clear()
+            start(TransferJob.undoing(batch, "u1", 3L), ops, log)
+        }
+        for (returns in listOf(false, true)) {
+            val whole = Ops(otherDrive = otherDrive)
+            if (returns) back(whole) else there(whole)
+            assertEquals(if (returns) before else there, tree(to))
+            for (step in 1..whole.steps) for (isBefore in listOf(true, false)) {
+                val label = "${if (returns) "back" else "there"}, step $step of ${whole.steps}, ${if (isBefore) "before" else "after"}"
+                try {
+                    Ops(step, isBefore, otherDrive).let { if (returns) back(it) else there(it) }
+                    error("$label: did not die")
+                } catch (_: Killed) {
+                }
+                val record = TransferJournal.read(log.lines)!!
+                val last = runner(record.job, Ops(otherDrive = otherDrive), log, resumes = true).apply { run() }
+                assertTrue(last.isComplete, label)
+                assertEquals(3 to 0, last.result().run { succeeded to failed }, label)
+                assertEquals(if (returns) before else there, tree(to), label)
+                assertEquals(if (returns) source else stays, content(from), label)
+                if (returns) continue
+                // A folder made in the very last moment is not known, so only that one may stay.
+                start(TransferJob.undoing(last.result().undoBatch!!, "u1", 3L), Ops(), MemoryLog())
+                assertEquals(source, content(from), label)
+                assertEquals(before["mine.txt"], tree(to)["mine.txt"], label)
+                assertTrue(tree(to).keys.all { it == "mine.txt" || it.endsWith("/") }, label)
+            }
+        }
+    }
+
+    @Test fun toAnotherDrive() = everywhere(otherDrive = true)
+    @Test fun withinADrive() = everywhere(otherDrive = false)
+
+    @Test
+    fun aFolderWithSomethingElseInItStays() = runBlocking {
+        reset()
+        val batch = start(job(copies = false, folders = sorted), Ops(otherDrive = false), MemoryLog()).result().undoBatch!!
+        File(to, "2026/new.txt").writeText("new")
+        start(TransferJob.undoing(batch, "u1", 3L), Ops(otherDrive = false), MemoryLog())
+        assertEquals(mapOf("mine.txt" to hash("mine.txt"), "2026/" to 0, "2026/new.txt" to hash("new")), tree(to))
+        assertEquals(source, content(from))
+    }
+
+    @Test
+    fun aFileInTheWayOfAFolderOnlyStopsWhatGoesThere() = runBlocking {
+        reset()
+        File(to, "2026").writeText("a file")
+        val result = start(job(copies = false, folders = sorted), Ops(), MemoryLog()).result()
+        assertEquals(1 to 2, result.succeeded to result.failed)
+        assertEquals(setOf("a.txt", "empty", "stays.txt"), content(from).keys)
+        assertEquals("a file", File(to, "2026").readText())
+    }
+
+    @Test
+    fun stoppingTakesEmptyFoldersAway() = runBlocking {
+        reset()
+        val log = MemoryLog()
+        // It dies while the first file is being written to its new folder.
+        assertFailsWith<Killed> { start(job(copies = false, folders = sorted), Ops(5), log) }
+        assertTrue(File(to, "2026/07").isDirectory)
+        val record = TransferJournal.read(log.lines)!!
+        runner(record.job, Ops(), log, resumes = true).stop()
+        assertEquals(mine, tree(to))
+        assertEquals(source, content(from))
     }
 }

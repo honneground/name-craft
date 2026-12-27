@@ -312,7 +312,12 @@ object RuleEngine {
                 }
                 "n" -> count(match, index)
                 "folder_n" -> count(match, folderIndex)
-                "name" -> splitName(item.name, item.isDirectory).first
+                "name" -> {
+                    // "{name:1}" is the first letter.
+                    val name = splitName(item.name, item.isDirectory).first
+                    match.groupValues[2].toIntOrNull()?.takeIf { it > 0 && it < name.length }?.let { name.substring(0, safeCut(name, it)) } ?: name
+                }
+                "ext" -> detail(splitName(item.name, item.isDirectory).second.ifEmpty { null }, "No extension")
                 "mtime" -> date(match, item.lastModifiedMillis)
                 "ctime" -> date(match, item.createdMillis)
                 "now" -> date(match, currentTimeMillis())

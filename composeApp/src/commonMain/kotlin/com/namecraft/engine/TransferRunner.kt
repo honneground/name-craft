@@ -2,6 +2,7 @@ package com.namecraft.engine
 
 import com.namecraft.model.ExecutionResult
 import com.namecraft.model.LogLevel
+import com.namecraft.model.MadeFolder
 import com.namecraft.model.RenameMapping
 import com.namecraft.model.UndoBatch
 import kotlinx.coroutines.CancellationException
@@ -39,6 +40,9 @@ class TransferRunner(
     private val isResumed = earlier != null
     private val logs = LogCollector("${job.id}_$nowMillis", nowMillis)
     private val namesFound = HashMap<String, Set<String>>()
+    private val madeFolders = earlier?.madeFolders.orEmpty().toMutableList()
+    /** The folders that entries go to, by their path in lower case. */
+    private val folders = HashMap<String, String>()
 
     val total get() = job.entries.size
     private val settled get() = steps.count { it?.state?.isSettled == true }
@@ -67,6 +71,7 @@ class TransferRunner(
                     if (++unreachable == 3) return
                 }
             }
+            if (isComplete) removeEmptyFolders()
         } catch (_: Paused) {
             interruption = null
         } finally {
@@ -83,9 +88,9 @@ class TransferRunner(
                 mark(i, TransferState.LEFT)
                 continue
             }
-            val entry = job.entries[i]
             try {
                 settle(i) {
+                    val entry = placed(i, create = false) ?: return@settle mark(i, TransferState.LEFT)
                     val source = ops.stat(entry.sourceRef)
                     if (source == null) mustBeReachable(entry.sourceFolderRef)
                     val found = locate(i, entry, source)
@@ -97,11 +102,50 @@ class TransferRunner(
                     }
                 }
             } catch (_: Unreachable) {
+                val entry = job.entries[i]
                 logs.add(
                     LogLevel.WARNING, entry.sourceName, target(entry),
                     "The folder cannot be reached. A file named ${job.partName(i)} may be left in it; it can be deleted.",
                 )
                 mark(i, TransferState.LEFT)
+            }
+        }
+        removeEmptyFolders()
+    }
+
+    /** The entry with the folder it really goes to; null when that does not exist and is not to be made. */
+    private suspend fun placed(i: Int, create: Boolean): TransferEntry? {
+        val entry = job.entries[i]
+        if (entry.subfolder.isEmpty()) return entry
+        var at = entry.folderRef
+        var path = at
+        for (wanted in entry.subfolder.split('/')) {
+            path += "/" + wanted.lowercase()
+            at = folders[path] ?: run {
+                val names = ops.namesIn(at) ?: throw Unreachable(Exception("the folder cannot be read"))
+                val name = TargetFolders.nameIn(names, wanted)
+                if (name == null) {
+                    if (!create) return null
+                    val parent = at
+                    // Recorded afterwards: a folder that nobody remembers is better than one that was never ours.
+                    ops.createFolder(parent, wanted).also { MadeFolder(it, parent).let { made -> journal.made(made); madeFolders += made } }
+                } else {
+                    ops.subfolder(at, name) ?: throw Exception("\"$name\" is not a folder")
+                }
+            }.also { folders[path] = it }
+        }
+        return entry.copy(folderRef = at)
+    }
+
+    /** Those that were made for files which did not get there, or have left again. */
+    private suspend fun removeEmptyFolders() {
+        for (made in (job.undo?.madeFolders ?: madeFolders).asReversed()) {
+            try {
+                ops.removeEmptyFolder(made.ref, made.parentRef)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // An empty folder does no harm.
             }
         }
     }
@@ -126,16 +170,22 @@ class TransferRunner(
             // It has moved and only the record of it is missing: finding that out is for the next run.
             if (!isThere && steps[i]?.state == TransferState.THERE) throw e
             // Without its original a part is all that is left of a file.
-            if (isThere) ops.child(entry.folderRef, job.partName(i))?.let { ops.delete(it, entry.folderRef) }
+            if (isThere) {
+                val folder = runCatching { placed(i, create = false) }.getOrNull()?.folderRef
+                if (folder != null) ops.child(folder, job.partName(i))?.let { ops.delete(it, folder) }
+            }
             mark(i, TransferState.FAILED)
             logs.add(LogLevel.ERROR, entry.sourceName, target(entry), "${verb()} failed: ${e.message}" + if (isThere) " (left where it was)" else "")
         }
     }
 
     private suspend fun transfer(i: Int) {
-        val entry = job.entries[i]
-        var source = ops.stat(entry.sourceRef)
-        if (source == null) mustBeReachable(entry.sourceFolderRef)
+        val planned = job.entries[i]
+        var source = ops.stat(planned.sourceRef)
+        if (source == null) mustBeReachable(planned.sourceFolderRef)
+        if (planned.stays) return if (source == null) throw Gone() else finish(i, planned, planned.sourceRef, null)
+        // Without the file there is no need for a new folder.
+        val entry = placed(i, create = source != null) ?: throw Gone()
         // Only its date had to come back.
         if (job.undo?.mappings?.get(i)?.let { it.newRef == it.oldRef } == true) return finish(i, entry, entry.sourceRef, null)
 
@@ -290,7 +340,7 @@ class TransferRunner(
 
     /** [landed] was just compared with the original, which is still as [source] says; null when it is gone. */
     private suspend fun finish(i: Int, entry: TransferEntry, landed: String, source: FileStamp?) {
-        mark(i, TransferState.THERE, landed)
+        mark(i, TransferState.THERE, landed, entry.folderRef)
         if (job.kind.removesOriginals && source != null) {
             try {
                 if (ops.stat(entry.sourceRef) != source) throw Exception("the file changed meanwhile")
@@ -308,7 +358,7 @@ class TransferRunner(
             val failure = if (now == null) "it cannot be read" else states.write(landed, change.applyTo(now)).exceptionOrNull()?.message
             if (failure != null) logs.add(LogLevel.WARNING, entry.sourceName, target(entry), "Date and attributes not changed: $failure")
         }
-        mark(i, TransferState.DONE, landed)
+        mark(i, TransferState.DONE, landed, entry.folderRef)
         logs.add(LogLevel.SUCCESS, entry.sourceName, target(entry), done())
     }
 
@@ -316,8 +366,8 @@ class TransferRunner(
         if (ops.namesIn(folderRef) == null) throw Unreachable(Exception("the folder cannot be read"))
     }
 
-    private suspend fun mark(i: Int, state: TransferState, ref: String = "") {
-        val step = TransferStep(i, state, ref)
+    private suspend fun mark(i: Int, state: TransferState, ref: String = "", folderRef: String = "") {
+        val step = TransferStep(i, state, ref, if (folderRef == job.entries[i].folderRef) "" else folderRef)
         // Without a record of it the next step must not happen.
         journal.mark(step)
         steps[i] = step
@@ -325,7 +375,7 @@ class TransferRunner(
 
     private fun report(part: Float) = onProgress(settled, total, part.coerceIn(0f, 1f))
 
-    private fun target(entry: TransferEntry) = if (job.kind == TransferKind.UNDO) entry.name else "${job.destinationLabel}/${entry.name}"
+    private fun target(entry: TransferEntry) = if (job.kind == TransferKind.UNDO) entry.name else listOf(job.destinationLabel, entry.subfolder, entry.name).filter { it.isNotEmpty() }.joinToString("/")
 
     private fun verb() = when (job.kind) {
         TransferKind.COPY -> "Copy"
@@ -359,9 +409,10 @@ class TransferRunner(
                         depth = entry.depth,
                         isDirectory = false,
                         before = entry.before,
-                        movedTo = entry.folderRef,
+                        movedTo = step.folderRef.ifEmpty { entry.folderRef },
                     )
                 },
+                madeFolders = madeFolders.toList(),
             )
             TransferKind.UNDO -> job.undo?.let { batch ->
                 batch.copy(mappings = batch.mappings.filterIndexed { i, _ -> steps[i]?.state != TransferState.DONE && steps[i]?.state != TransferState.GONE })

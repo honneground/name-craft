@@ -30,6 +30,9 @@ private external fun jsStat(dir: JsAny, name: String): Promise<JsString?>
 @JsFun("(dir, name) => dir.getFileHandle(name, { create: true })")
 private external fun jsCreate(dir: JsAny, name: String): Promise<JsAny>
 
+@JsFun("(dir, name) => dir.getDirectoryHandle(name, { create: true })")
+private external fun jsCreateFolder(dir: JsAny, name: String): Promise<JsAny>
+
 /**
  * Chromium writes to `name.crswap` until a file is closed, and leaves it behind when it is killed.
  * The next ones are called `name.1.crswap` and so on.
@@ -178,6 +181,23 @@ internal class WebTransfers(private val folders: LocalFolders) : TransferOperati
     override suspend fun child(folderRef: String, name: String): String? {
         val ref = "$folderRef/$name"
         return ref.takeIf { stat(it) != null }
+    }
+
+    override suspend fun subfolder(folderRef: String, name: String): String? = browser {
+        "$folderRef/$name".takeIf { folders.at(it) != null }
+    }
+
+    override suspend fun createFolder(folderRef: String, name: String): String = browser {
+        val ref = "$folderRef/$name"
+        folders.remember(ref, jsCreateFolder(place(ref).first, name).await<JsAny>())
+        ref
+    }
+
+    override suspend fun removeEmptyFolder(ref: String, parentRef: String) = browser {
+        val (folder, name) = place(ref)
+        // The browser refuses when anything is in it.
+        jsRemove(folder, name).await<JsAny?>().ignore()
+        folders.forget(ref)
     }
 
     override suspend fun moveDirectly(itemRef: String, itemFolderRef: String, folderRef: String, newName: String): String? = null

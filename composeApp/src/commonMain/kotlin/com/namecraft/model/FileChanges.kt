@@ -46,14 +46,38 @@ data class FileChanges(
 
 enum class TransferMode { NONE, COPY, MOVE }
 
+/** How the files are put into folders at their destination. */
+enum class FolderPlan {
+    /** Side by side. */
+    NONE,
+    /** Like the folders they come from. */
+    KEEP,
+    /** Folders made from a template such as `{exif_date:yyyy}/{artist}`. */
+    TEMPLATE,
+}
+
 /** Another folder that receives the items, with the names that are already in it. */
 data class Destination(
     val ref: String,
     val label: String,
     val takenNames: Set<String> = emptySet(),
+    val folders: FolderPlan = FolderPlan.NONE,
+    val template: String = "",
+    /** The names in the folders inside it, by path in lower case. Null where a file is in the way of a folder. */
+    val takenBelow: Map<String, Set<String>?> = emptyMap(),
+    /** The opened folder for which this is the same folder. */
+    val openedAs: String? = null,
+    /** Files that are already in the right place just stay there. */
+    val canStay: Boolean = false,
 )
 
 data class Transfer(
     val mode: TransferMode = TransferMode.NONE,
     val destination: Destination? = null,
-)
+    val folders: FolderPlan = FolderPlan.NONE,
+    val template: String = DEFAULT_TEMPLATE,
+) {
+    companion object {
+        const val DEFAULT_TEMPLATE = "{exif_date:yyyy}/{exif_date:MM}"
+    }
+}

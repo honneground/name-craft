@@ -4,8 +4,12 @@ import com.namecraft.engine.FilterEngine
 import com.namecraft.engine.HashKind
 import com.namecraft.engine.PreviewPipeline
 import com.namecraft.engine.RuleEngine
+import com.namecraft.model.CopySuffixStyle
+import com.namecraft.model.Destination
 import com.namecraft.model.FileItem
+import com.namecraft.model.FolderPlan
 import com.namecraft.model.InsertRule
+import com.namecraft.model.IssueCode
 import com.namecraft.model.NumberingRule
 import com.namecraft.model.RenameRule
 import com.namecraft.model.RenameTarget
@@ -81,5 +85,62 @@ class SelectionTest {
         assertEquals(setOf(HashKind.CRC32), RuleEngine.neededHashes(listOf(InsertRule("i", text = "{crc32}"))))
         val item = file("a.txt").copy(hashes = mapOf("md5" to "0123456789abcdef"))
         assertTrue("01234567" in RuleEngine.compile(listOf(InsertRule("i", text = "{md5:8}"))).apply(item, 0, 0).newName)
+    }
+
+    private fun sorted(items: List<FileItem>, destination: Destination, vararg rules: RenameRule, matching: Boolean = false, suffix: CopySuffixStyle? = null) =
+        PreviewPipeline.compute(
+            items, rules.toList(), true, RenameTarget.FILES_ONLY, "", destination = destination, keepsMatching = matching, copySuffix = suffix,
+        ).allItems
+
+    private fun FileItem.at(path: String) = copy(relativeParentPath = path, parentRef = "/a/$path", id = "/a/$path/$name")
+
+    @Test
+    fun foldersFromATemplate() {
+        val song = file("con.mp3").copy(artist = "AC/DC", album = "..")
+        val photo = file("lake.JPG", taken = "2026-07-04T10:15:30")
+        fun folder(item: FileItem, template: String) =
+            sorted(listOf(item), Destination("/b", "b", folders = FolderPlan.TEMPLATE, template = template)).single()
+        assertEquals("2026/07", folder(photo, "{exif_date:yyyy}/{exif_date:MM}").folder)
+        assertEquals("l/JPG", folder(photo, " {name:1}. / {ext}").folder)
+        assertEquals("AC_DC", folder(song, "{artist}/{album}/../..").folder, "never leaves the destination")
+        assertEquals("_con", folder(song, "{name}").folder, "a name Windows keeps for itself")
+        val missing = folder(file("a.txt"), "{artist}/x")
+        assertEquals("x", missing.folder)
+        assertEquals(listOf("No artist in this file"), missing.issues.map { it.message })
+    }
+
+    @Test
+    fun matchingFilesGoToTheSameFolder() {
+        val items = listOf(file("1.arw"), file("1.jpg", taken = "2026-07-04T10:15:30"))
+        val out = sorted(items, Destination("/b", "b", folders = FolderPlan.TEMPLATE, template = "{exif_date:yyyy}"), matching = true)
+        assertEquals(listOf("2026", "2026"), out.map { it.folder })
+    }
+
+    @Test
+    fun conflictsAreFoundInTheRightFolder() {
+        val items = listOf(file("a.txt").at("x"), file("a.txt").at("X2"), file("b.txt").at("x"), file("y").at(""), file("c.txt").at("y"))
+        val out = sorted(items, Destination("/b", "b", takenNames = setOf("a.txt", "x"), folders = FolderPlan.KEEP, takenBelow = mapOf("x" to setOf("B.txt"))))
+        assertEquals(listOf("x", "X2", "x", "", "y"), out.map { it.folder })
+        assertEquals(
+            listOf(null, null, IssueCode.COLLISION_WITH_EXISTING, IssueCode.FOLDER_IN_THE_WAY, null),
+            out.map { entry -> entry.issues.firstOrNull()?.code },
+        )
+        val blocked = sorted(items.take(1), Destination("/b", "b", takenNames = setOf("x"), folders = FolderPlan.KEEP, takenBelow = mapOf("x" to null)))
+        assertEquals(IssueCode.FOLDER_IN_THE_WAY, blocked.single().issues.single().code)
+    }
+
+    @Test
+    fun whatIsInItsFolderAlreadyStaysThere() {
+        val items = listOf(file("a.txt").at("txt"), file("b.txt").at(""), file("a.txt").at(""))
+        val here = Destination(
+            "/a", "a", takenNames = setOf("a.txt", "b.txt", "txt"), folders = FolderPlan.TEMPLATE, template = "{ext}",
+            takenBelow = mapOf("txt" to setOf("a.txt")), canStay = true,
+        )
+        val out = sorted(items, here, suffix = CopySuffixStyle.UNDERSCORE)
+        assertEquals(listOf(false, true, true), out.map { it.isChanged })
+        assertEquals(listOf("a.txt", "b.txt", "a_1.txt"), out.map { it.newName })
+        assertTrue(out.all { it.issues.isEmpty() }, "${out.map { it.issues }}")
+        // A copy has to go somewhere else.
+        assertTrue(sorted(items.take(1), here.copy(canStay = false)).single().hasBlockingIssue)
     }
 }

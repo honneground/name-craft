@@ -28,6 +28,7 @@ enum class IssueCode {
     EXTENSION_CHANGED,
     INVALID_REGEX,
     DETAIL_MISSING,
+    FOLDER_IN_THE_WAY,
 }
 
 data class ValidationIssue(
@@ -49,6 +50,10 @@ data class PreviewItem(
     val isManual: Boolean = false,
     /** New date or attributes, if any. */
     val change: StateChange? = null,
+    /** The folder inside the destination: `2026/07`. */
+    val folder: String = "",
+    /** Part of a transfer, but already in the right place. */
+    val stays: Boolean = false,
 ) {
     /** Whether the batch does anything to this item. */
     val isAffected: Boolean

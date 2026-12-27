@@ -53,6 +53,21 @@ class DesktopTransfers(private val chooseFolder: suspend () -> Path?) : Transfer
         plainChild(it.normalize(), name).takeIf { child -> Files.exists(child, LinkOption.NOFOLLOW_LINKS) }?.toString()
     }
 
+    override suspend fun subfolder(folderRef: String, name: String): String? = disk(folderRef) {
+        plainChild(it.normalize(), name).takeIf { child -> Files.isDirectory(child) }?.toString()
+    }
+
+    override suspend fun createFolder(folderRef: String, name: String): String = disk(name) {
+        val folder = Files.createDirectory(plainChild(Paths.get(folderRef).normalize(), name))
+        syncFolder(folder.parent)
+        folder.toString()
+    }
+
+    override suspend fun removeEmptyFolder(ref: String, parentRef: String) = disk(ref) {
+        // The system itself refuses when anything is in it.
+        if (Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS)) Files.delete(it)
+    }
+
     override suspend fun moveDirectly(itemRef: String, itemFolderRef: String, folderRef: String, newName: String): String? = disk(newName) {
         val source = Paths.get(itemRef)
         val target = plainChild(Paths.get(folderRef).normalize(), newName)

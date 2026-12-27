@@ -127,6 +127,10 @@ internal class LocalFolders : RenameOperations {
         folders[ref] = handle
     }
 
+    fun forget(ref: String) {
+        folders.remove(ref)
+    }
+
     fun nameOf(handle: JsAny) = jsName(handle)
 
     /** Also finds subfolders that were not listed; null for a folder that is not open or gone. */

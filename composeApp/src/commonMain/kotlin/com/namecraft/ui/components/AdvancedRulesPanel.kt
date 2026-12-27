@@ -101,6 +101,7 @@ private val TEMPLATE_TOKENS = listOf(
     "Album" to "{album}",
     "Track" to "{track}",
     "Year" to "{year}",
+    "Extension" to "{ext}",
     "Folder above" to "{parent:2}",
     "Camera" to "{camera}",
     "Lens" to "{lens}",
@@ -598,7 +599,7 @@ private fun InsertRuleEditor(rule: InsertRule, onUpdate: (RenameRule) -> Unit) {
 
 /** A small button that fills something in. */
 @Composable
-private fun Chip(label: String, onClick: () -> Unit) = Text(
+internal fun Chip(label: String, onClick: () -> Unit) = Text(
     text = label,
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSecondaryContainer,

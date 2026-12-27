@@ -22,6 +22,18 @@ interface TransferOperations {
     /** The names in the folder [ref]; null when it cannot be read, for example without its drive. */
     suspend fun namesIn(ref: String): Set<String>?
 
+    /** How [pickDestination] would name the opened folder [rootRef]. */
+    suspend fun folderRef(rootRef: String): String = rootRef
+
+    /** The folder [name] in another one; null when there is none, or something else with that name. */
+    suspend fun subfolder(folderRef: String, name: String): String?
+
+    /** Makes a folder and returns its ref. Fails when the name is taken. */
+    suspend fun createFolder(folderRef: String, name: String): String
+
+    /** Leaves a folder with anything in it alone. */
+    suspend fun removeEmptyFolder(ref: String, parentRef: String)
+
     /** Has the system remember that these files and folders may be used, also after a restart. */
     suspend fun keepAccess(refs: List<String>) = Unit
 
