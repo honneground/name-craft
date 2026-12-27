@@ -3,6 +3,7 @@ package com.namecraft
 import com.namecraft.platform.LinuxFolderMenu
 import com.namecraft.platform.UserRegistry
 import com.namecraft.platform.WindowsFolderMenu
+import com.namecraft.platform.windowsCommandLine
 import java.lang.foreign.Arena
 import java.nio.file.Files
 import java.util.UUID
@@ -34,6 +35,14 @@ class FolderMenuTest {
                 registry.remove(root)
             }
         }
+    }
+
+    @Test
+    fun windowsTellsHowTheProgramWasStarted() {
+        if (!System.getProperty("os.name").startsWith("Windows")) return
+        val line = windowsCommandLine()
+        assertTrue(line.first().contains("java", ignoreCase = true), line.first())
+        assertTrue(line.size > 1)
     }
 
     @Test

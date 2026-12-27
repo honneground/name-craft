@@ -173,7 +173,7 @@ def app_log():
         print("   ", line[:220])
 
 
-def start(mode, then):
+def start(mode, then, folders=None):
     """Starts a batch from a fresh app and runs the command [then] once some files are there."""
     global wanted, mine
     shell(f"am force-stop {APP}; rm -rf {TO}; mkdir -p {TO}; echo theirs > {TO}/mine.txt")
@@ -188,6 +188,9 @@ def start(mode, then):
     press("Rules")
     tap(scroll_to(mode))
     choose("NcTo")
+    if folders:
+        tap(scroll_to("New"))
+        tap(scroll_to(folders))
     snap(f"{mode}-destination")
     press("Preview")
     button = find(lambda t: t.startswith(f"{mode} {COUNT}"))
@@ -198,7 +201,7 @@ def start(mode, then):
     # All in one shell command, since each call takes longer than several files do.
     print(shell(
         f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}; n=0; while [ $n -lt 3000 ]; do n=$((n+1)); "
-        f"if [ $(ls {TO} | wc -l) -ge 8 ]; then {then}; break; fi; done; ls {TO} | wc -l", check=False
+        f"if [ $(ls {TO} {TO}/bin 2>/dev/null | wc -l) -ge 8 ]; then {then}; break; fi; done; ls {TO} | wc -l", check=False
     ).strip())
 
 
@@ -300,6 +303,26 @@ for _ in range(60):
 if checksums(FROM) != originals or files(TO) != ["mine.txt"]:
     fail(f"undo did not bring all back: {files(FROM)}, {files(TO)}")
 print("Undo moved all back")
+
+# Into a folder that has to be made first, and that is gone again afterwards.
+start("Move", "true", folders="Type")
+for _ in range(60):
+    if sorted(checksums(f"{TO}/bin").values()) == sorted(originals.values()) and not files(FROM):
+        break
+    time.sleep(1)
+else:
+    app_log()
+    fail(f"the files are not in their new folder: {files(FROM)}, {files(TO)}, {files(TO + '/bin')}")
+snap("new-folder")
+press("Preview")
+press("Undo")
+for _ in range(60):
+    if files(FROM) == sorted(originals) and files(TO) == ["mine.txt"]:
+        break
+    time.sleep(1)
+if checksums(FROM) != originals or files(TO) != ["mine.txt"]:
+    fail(f"undo did not take the new folder away: {files(FROM)}, {files(TO)}")
+print("Files went into a new folder and back")
 
 # Another app in front, and this one swiped away.
 start("Copy", "input keyevent KEYCODE_HOME")

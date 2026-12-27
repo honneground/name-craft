@@ -158,6 +158,7 @@ private class Parser(private val source: String) {
         val returns = take("return")
         val start = pos
         val target: String?
+        var adds = false
         if (declaration != null) {
             expect(declaration)
             target = identifier()
@@ -165,7 +166,7 @@ private class Parser(private val source: String) {
             expect("=")
         } else {
             val word = peek()
-            target = if (!returns && word in names && take(word) && take("=")) {
+            target = if (!returns && word in names && take(word) && (take("=") || take("+=").also { adds = it })) {
                 if (word !in writable) fail("'$word' is read-only")
                 word
             } else {
@@ -184,7 +185,7 @@ private class Parser(private val source: String) {
             fail("Expected ';'")
         }
         return { row ->
-            val result = value(row)
+            val result = if (adds) row.checked(combine(row.vars.getValue(target!!), "+", value(row))) else value(row)
             if (target != null) row.vars[target] = result
             if (target == null || target == "name" || target == "newName") row.result = result
             if (returns) row.returned = true
@@ -276,6 +277,7 @@ private class Parser(private val source: String) {
             val text = quoted(token.single())
             return { text }
         }
+        if (token == "`") return template()
         if (token == "/") {
             val pattern = quoted('/')
             val flags = peek().takeIf { it.isNotEmpty() && it.all { flag -> flag in "gi" } }.orEmpty()
@@ -300,8 +302,60 @@ private class Parser(private val source: String) {
             expect(")")
             return { row -> if (id == "String") arg(row).text() else arg(row).number() }
         }
+        if (id == "parseInt") {
+            expect("(")
+            val arg = expression()
+            expect(")")
+            return { row -> INTEGER.find(arg(row).text())?.groupValues?.get(1)?.toDoubleOrNull() ?: error("Expected a number") }
+        }
         if (id !in names) fail("Unknown name '$id'")
         return { row -> row.vars.getValue(id) }
+    }
+
+    /** `${parent}-${n}` */
+    private fun template(): Expression {
+        pos++
+        val parts = mutableListOf<Expression>()
+        val text = StringBuilder()
+        fun endText() {
+            if (text.isEmpty()) return
+            val fixed = text.toString()
+            parts += { fixed }
+            text.clear()
+        }
+        while (pos < source.length) {
+            val c = source[pos++]
+            when {
+                c == '`' -> {
+                    endText()
+                    return { row ->
+                        row.checked(buildString {
+                            for (part in parts) {
+                                append(part(row).text())
+                                check(length <= LIMIT) { "Value is too long" }
+                            }
+                        })
+                    }
+                }
+                c == '$' && source.getOrNull(pos) == '{' -> {
+                    endText()
+                    pos++
+                    parts += expression()
+                    expect("}")
+                }
+                c == '\\' && pos < source.length -> text.append(unescaped(source[pos++]))
+                else -> text.append(c)
+            }
+        }
+        fail("Missing '`'")
+    }
+
+    private fun unescaped(char: Char): Char = when (char) {
+        'n' -> '\n'
+        'r' -> '\r'
+        't' -> '\t'
+        '\\', '"', '\'', '`', '$' -> char
+        else -> fail("Unsupported escape")
     }
 
     private fun quoted(delimiter: Char): String {
@@ -313,30 +367,57 @@ private class Parser(private val source: String) {
             if (c == '\\' && pos < source.length) {
                 val escaped = source[pos++]
                 if (delimiter == '/') out.append(c).append(escaped)
-                else out.append(when (escaped) {
-                    'n' -> '\n'
-                    'r' -> '\r'
-                    't' -> '\t'
-                    '\\', '"', '\'' -> escaped
-                    else -> fail("Unsupported escape")
-                })
+                else out.append(unescaped(escaped))
             } else out.append(c)
         }
         fail("Missing '$delimiter'")
     }
 
     private companion object {
-        val operators = listOf("===", "!==", "==", "!=", "<=", ">=", "&&", "||")
+        val operators = listOf("===", "!==", "==", "!=", "<=", ">=", "&&", "||", "+=")
     }
 }
 
 private object MathObject
+private val INTEGER = Regex("""^\s*([+-]?\d+)""")
+
+/** The platforms disagree on when to write 12345678 as 1.2345678E7, which is no good in a name anyway. */
+private fun plain(value: Double): String {
+    if (value.isNaN()) return "NaN"
+    if (value.isInfinite()) return if (value > 0) "Infinity" else "-Infinity"
+    if (value == floor(value) && abs(value) < 1e18) return value.toLong().toString()
+    val text = value.toString().lowercase()
+    val exponent = text.substringAfter('e', "").toIntOrNull() ?: return text
+    if (abs(exponent) > 30) return text
+    val number = text.substringBefore('e').removePrefix("-")
+    val digits = number.replace(".", "")
+    val point = number.substringBefore('.').length + exponent
+    val written = when {
+        point <= 0 -> "0." + "0".repeat(-point) + digits
+        point >= digits.length -> digits + "0".repeat(point - digits.length)
+        else -> digits.substring(0, point) + "." + digits.substring(point)
+    }
+    val short = if ('.' in written) written.trimEnd('0').trimEnd('.') else written
+    return if (value < 0) "-$short" else short
+}
+
+/** With exactly [places] digits behind the point. */
+private fun fixed(value: Double, places: Int): String {
+    check(places in 0..10) { "toFixed takes 0 to 10 digits" }
+    var scale = 1.0
+    repeat(places) { scale *= 10 }
+    val scaled = floor(abs(value) * scale + 0.5)
+    check(scaled < 1e18) { "Number is too large" }
+    val digits = scaled.toLong().toString().padStart(places + 1, '0')
+    val whole = digits.dropLast(places) + if (places > 0) "." + digits.takeLast(places) else ""
+    return if (value < 0 && scaled > 0) "-$whole" else whole
+}
 private class Pattern(val regex: Regex, val global: Boolean)
 
 private fun Any.text(): String = when (this) {
     is String -> this
     is Boolean -> toString()
-    is Double -> toString().removeSuffix(".0")
+    is Double -> plain(this)
     else -> error("Expected text or a number")
 }
 
@@ -395,6 +476,7 @@ private fun call(base: Any, method: String, args: List<Any>): Any {
         else -> unsupported()
     }
     if (method == "toString") return base.text()
+    if (base is Double && method == "toFixed") return fixed(base, index(0))
     if (base !is String) unsupported()
     return when (method) {
         "toLowerCase" -> base.lowercase()
@@ -417,6 +499,11 @@ private fun call(base: Any, method: String, args: List<Any>): Any {
             val b = index(1, base.length).coerceIn(0, base.length)
             base.substring(minOf(a, b), maxOf(a, b))
         }
+        "repeat" -> {
+            val times = index(0)
+            check(times >= 0 && times.toLong() * base.length <= LIMIT) { "Repeated value is too long" }
+            base.repeat(times)
+        }
         "padStart", "padEnd" -> {
             val width = index(0).coerceAtLeast(0)
             check(width <= LIMIT) { "Padding is too long" }
@@ -427,7 +514,9 @@ private fun call(base: Any, method: String, args: List<Any>): Any {
             }
         }
         "split" -> {
-            val separator = arg(0).text()
+            val wanted = arg(0)
+            if (wanted is Pattern) return wanted.regex.split(BudgetedInput(base, 100_000))
+            val separator = wanted.text()
             if (separator.isEmpty()) base.map { it.toString() } else base.split(separator)
         }
         "replace", "replaceAll" -> {

@@ -18,7 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class NameScriptTest {
-    private val file = FileItem("1", "IMG_234.JPG", "/Pictures/Trip")
+    private val file = FileItem("1", "IMG_234.JPG", "/Pictures/Trip", sizeBytes = 123_456_789)
     private fun apply(vararg rules: RenameRule) = RuleEngine.compile(rules.toList()).apply(file, 9, 2)
     private fun script(source: String) = ScriptRule("js", source = source)
 
@@ -47,6 +47,12 @@ class NameScriptTest {
             "let x = n * 2 + folderN\nx = Math.floor(x / 2)\nreturn x + '-' + name" to "11-IMG_234",
             "return name.length > 0 ? name : name.unsupported()" to "IMG_234",
             "return name.replace(/\\d/g, 'x')" to "IMG_xxx",
+            "`\${parent} \${n + 1}: \${name.split('_')[1]} \\`\\\${n}`" to "Trip 11: 234 `\${n}",
+            "name += '-' + n; name += `!`" to "IMG_234-10!",
+            "let x = 1; x += 2; return x + name.split(/[_-]/).join('+')" to "3IMG+234",
+            "return size + ' ' + (size / 1048576).toFixed(1) + ' ' + (1.005).toFixed(0)" to "123456789 117.7 1",
+            "return 25000000.5 + ' ' + 1 / 8192 + ' ' + -2.50 + ' ' + 1 / 3" to "25000000.5 0.0001220703125 -2.5 0.3333333333333333",
+            "return parseInt('007b') + 'ab'.repeat(2)" to "7abab",
         )
         for ((source, expected) in examples) {
             val result = apply(script(source))
@@ -73,6 +79,7 @@ class NameScriptTest {
             "const a = 1; a = 2", "ext = 'txt'", "name.replace(/[/g, '')",
             "name.padStart(99999999)", "name.padEnd(1024,'a').replace(/a/g, '123456789')",
             "name.padEnd(1024).split('').join('1234567')", "(".repeat(500) + "1" + ")".repeat(500),
+            "return `a${'$'}{n", "`a", "name.repeat(999)", "n.toFixed(99)", "parseInt(name)", "n += 1",
             "a".repeat(4097), "name" + ".toString()".repeat(100),
         )) {
             val result = apply(script(source))

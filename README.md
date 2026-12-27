@@ -107,7 +107,7 @@ return number + "-" + name.slice(4);
 
 The input `name` is the result of earlier rules, or the selected part of it. Return the new text without the extension, write a single expression, or assign to `name` or `newName`. Use `ext`, `parent`, `size` (bytes), `isFolder`, `index` (from zero), `n` and `folderN` (from one). Each row starts fresh.
 
-All platforms use the same small JavaScript subset. It supports local variables, arithmetic, comparisons, `if` / `else`, `?:`, string methods such as `trim`, `toLowerCase`, `replace` and `split`, array `slice`, `reverse` and `join`, and basic `Math` operations. Regular expressions use the app's regex engine with optional `g` and `i` flags. Scripts have no access to files, the network or system commands. Loops, user-defined functions and browser APIs are unavailable. Keep scripts under 4,096 characters. Syntax errors and excessive work block the batch in Preview.
+All platforms use the same small JavaScript subset. It supports local variables, arithmetic, `+=`, comparisons, `if` / `else`, `?:`, template strings such as `` `${parent}-${n}` ``, `parseInt`, `toFixed`, string methods such as `trim`, `toLowerCase`, `replace`, `split` and `padStart`, array `slice`, `reverse` and `join`, and basic `Math` operations. Regular expressions use the app's regex engine with optional `g` and `i` flags. Scripts have no access to files, the network or system commands. Loops, user-defined functions and browser APIs are unavailable. Keep scripts under 4,096 characters. Syntax errors and excessive work block the batch in Preview.
 
 ### Opening folders from the desktop
 

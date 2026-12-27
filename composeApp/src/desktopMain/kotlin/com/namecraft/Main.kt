@@ -33,6 +33,7 @@ import com.namecraft.platform.DesktopUpdateInstaller
 import com.namecraft.platform.InstallStep
 import com.namecraft.platform.UpdateDownload
 import com.namecraft.platform.WindowsTitleBar
+import com.namecraft.platform.startArguments
 import com.namecraft.state.NameCraftController
 import com.namecraft.state.SidePanel
 import com.namecraft.ui.theme.colorSchemeFor
@@ -52,6 +53,7 @@ import java.io.File
 
 fun main(args: Array<String>) = application {
     val scope = rememberCoroutineScope()
+    val requested = remember { startArguments(args) }
     val desktopFs = remember { DesktopFileSystem() }
     val storage = remember { DesktopStorage() }
     val controller = remember {
@@ -63,8 +65,8 @@ fun main(args: Array<String>) = application {
             fileSystem = desktopFs,
             storage = storage,
             updateSource = source,
-            initialSource = if (args.isEmpty()) null else { recursive, progress ->
-                desktopFs.loadDroppedFiles(args.map(::File), recursive, progress)
+            initialSource = if (requested.isEmpty()) null else { recursive, progress ->
+                desktopFs.loadDroppedFiles(requested.map(::File), recursive, progress)
             },
             updateInstaller = DesktopUpdateInstaller(directory, UpdateDownload(directory, source)),
         )

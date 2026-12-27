@@ -617,7 +617,7 @@ class NameCraftController(
         if (snapshot.rootRef != null || snapshot.isScanning) return
         if (requested != null) {
             launchScan("Failed to open the folder", keepBanner = true) { progress ->
-                requested(snapshot.includeSubfolders, progress)
+                requested(snapshot.includeSubfolders, progress) ?: error("The folder cannot be found")
             }
             return
         }
