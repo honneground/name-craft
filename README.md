@@ -15,14 +15,16 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - One switch above the rules changes between the two.
   - **Simple Mode** (default): a whole new name, Find & Replace, Prefix / Suffix, Numbering, and Case / Clean on a single clean view.
   - **Advanced Mode**: Reorderable, toggleable, collapsible rule pipeline supporting:
-    - Replace (case sensitivity, first-only or all)
+    - Replace (case sensitivity, first-only or all, multiple pairs in one pass so two words can swap places)
     - Regex (capture groups `$1`, `$2`, live syntax validation)
     - Insert (prefix, suffix, or specific character index, with [template tokens](#template-tokens))
-    - Remove (first N, last N, index range, word, brackets, or everything)
-    - Case (`lower`, `UPPER`, `Title Case`, `Sentence`)
-    - Numbering (start, step, zero-padding, separator, before, after or inside the name, as digits or letters, through the whole list or starting over in each folder)
+    - Remove (first or last N, index range, word, brackets, characters by type or by hand, everything before or after a match, or the whole name)
+    - Case (`lower`, `UPPER`, `Title Case`, `Sentence`, with exceptions such as `iPhone` or `USA`)
+    - Numbering (start, step, zero-padding, separator, before, after or inside the name, as digits, letters or Roman numerals, through the whole list or starting over in each folder)
     - Extension (keep, lowercase, uppercase, replace)
-    - Trim / Clean (trim whitespace, collapse spaces, replace illegal characters)
+    - Trim / Clean (trim whitespace, collapse spaces, replace illegal characters, remove accents from Latin letters)
+    - Only a part (choose positions or the text between two markers for the following rules, then choose Whole name to end the selection)
+    - [JavaScript](#javascript-rule) for short expressions and conditions
   - **Presets**: Save, load, rename, delete, and import/export rule pipelines as JSON.
 - **Every Item Under Control**
   - Uncheck items to leave them out; they keep their name and take no number.
@@ -48,11 +50,11 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - Both open beside the file list, which shows every change right away.
   - **Appearance**: light, dark or system theme and eight color palettes, or any color of your own; backgrounds and text follow and stay readable. Interface size (80% to 150%), spacing, corners, dark style, background tint and contrast are under **Fine-tuning**.
   - **Appearance, file list**: how changed text is marked and in which colors (including a color-blind friendly pair), fixed-width names, icons, grid lines, row shading, columns, and size and date formats.
-  - **Settings, renaming**: stop on taken names or add a number in one of several formats, continue numbering across batches, ask before renaming, and undo history length.
+  - **Settings, renaming**: stop on taken names or add a number in one of several formats, continue numbering across batches, keep matching files such as `shot.raw`, `shot.jpg` and `shot.jpg.json` together under one name and number, ask before renaming, and undo history length.
   - **Settings, order**: by name, modified, created or taken date, size or type. The order also decides the numbering.
-  - **Settings, general**: reopen the last folder, keep rules between sessions, remember the window size, and keep the window on top.
+  - **Settings, general**: reopen the last folder, keep rules between sessions, remember the window size, keep the window on top and add a [folder menu](#opening-folders-from-the-desktop).
   - **Settings, advanced**: opens made-up sample files to try the rules on, without touching your own. These are off until you switch them on:
-    - Copy or move the files to another folder under their new names, on every platform. Nothing there is ever replaced, and moves can be undone.
+    - Copy or move the files to another folder under their new names, on every platform. Under **Subfolders there**, choose **Same as here** to keep the folder structure or **New** to build it from a template. Try `{exif_date:yyyy}/{exif_date:MM}` for year and month or `{ext}/{name:1}` for type and initial. **This folder** sorts files in place. The folder template uses the new name. Preview shows each destination, and Undo removes newly created folders once empty.
     - A transfer can be paused, and goes on by itself where it stopped: after the app was closed, a crash, a power cut or a restart of the device. In a browser it may first ask for the folder again. Every file is written under a temporary name, compared with its original byte by byte, and only then named; a moved original is deleted last. Within one drive the desktop and Android versions move files directly.
     - On Android it runs in the background, with its progress and a Pause button in a notification. If Android ends the app or the device restarts, it goes on without being opened; only after a *Force stop* it waits for that.
     - On Windows, macOS and Linux: change the modified date (date taken, date in the name, a fixed one, or a shift by hours), read-only, and on Windows the created date and the hidden attribute. Undo brings them back.
@@ -62,7 +64,7 @@ It combines a low-friction **Simple** mode for everyday renames with a composabl
   - Recursive **Subfolders** scanning with progress reporting and cancellation.
   - **Hidden** file toggle (off by default).
   - **Target** filter (`Files`, `Folders`, or `Both`).
-  - Real-time **Filter** supporting keywords, wildcards (`IMG_*.jpg`), comma-separated extensions (`.jpg, .png`), and exclusions (`!draft`).
+  - Real-time **Filter** supporting keywords, wildcards (`IMG_*.jpg`), comma-separated extensions (`.jpg, .png`), exclusions (`!draft`), length including the extension (`length>60`), or a case-insensitive regular expression as the entire filter (`/IMG_\d+/` or `!/IMG_\d+/`).
 - **Offline & Private by Design**
   - No telemetry, and files never leave the device.
   - The only connection the installed versions make is for **updates**, under *Settings > General*. The check runs when you press the button, or once a day at startup if you switch that on, and asks GitHub for the latest published release (the web version asks its own site). Only when you choose *Download and install* does the app fetch the new version. It checks the signature of the project and the checksum before anything is installed. Android needs its network and install permissions for this alone.
@@ -80,14 +82,38 @@ They work in every field that adds text, in Simple mode as well.
 |---|---|
 | `{n}`, `{n:010}` | the position in the list; the second form starts at 10 with three digits |
 | `{folder_n}` | the same, starting over in each folder |
-| `{name}`, `{parent}` | the current name, the name of the folder |
+| `{name}`, `{name:3}`, `{ext}` | name without extension, first three characters, extension without the dot |
+| `{parent}`, `{parent:2}` | containing folder, folder one level above it |
 | `{exif_date}` | when a photo or video was taken; without one the modified date, with a warning |
 | `{mtime}`, `{ctime}`, `{now}` | modified date, created date, today |
 | `{width}`, `{height}` | size of a picture or video in pixels |
 | `{artist}`, `{title}`, `{album}`, `{track}`, `{year}` | tags of a song |
+| `{camera}`, `{lens}`, `{iso}`, `{aperture}`, `{exposure}`, `{focal}` | camera, lens, ISO, aperture, exposure time and focal length |
+| `{title}`, `{author}`, `{exif_date}` | document title, author and creation date from an unencrypted PDF |
+| `{crc32}`, `{md5}`, `{sha1}`, `{sha256}` | checksum of the entire file. Use `{sha256:8}` for the first eight characters |
 
 Dates take a format of their own: `{exif_date:yyyyMMdd_HHmmss}`. The letters are `yyyy`, `yy`, `MM`, `dd`, `HH`, `mm` and `ss`.
 Details are read from JPEG, PNG, WebP, TIFF, GIF, HEIC and AVIF pictures, common camera raw files, MP4 and MOV videos, and MP3, M4A, FLAC, Ogg and Opus music.
+
+### JavaScript rule
+
+Choose **Advanced → JavaScript**. For example, this turns `IMG_234.JPG` into `001-234.JPG` in the first row and leaves other prefixes alone.
+
+```js
+if (!/^IMG_/i.test(name)) return name;
+const number = String(n).padStart(3, "0");
+return number + "-" + name.slice(4);
+```
+
+The input `name` is the result of earlier rules, or the selected part of it. Return the new text without the extension, write a single expression, or assign to `name` or `newName`. Use `ext`, `parent`, `size` (bytes), `isFolder`, `index` (from zero), `n` and `folderN` (from one). Each row starts fresh.
+
+All platforms use the same small JavaScript subset. It supports local variables, arithmetic, comparisons, `if` / `else`, `?:`, string methods such as `trim`, `toLowerCase`, `replace` and `split`, array `slice`, `reverse` and `join`, and basic `Math` operations. Regular expressions use the app's regex engine with optional `g` and `i` flags. Scripts have no access to files, the network or system commands. Loops, user-defined functions and browser APIs are unavailable. Keep scripts under 4,096 characters. Syntax errors and excessive work block the batch in Preview.
+
+### Opening folders from the desktop
+
+On Windows and Linux, enable **Settings → General → Open folders with Name Craft** in the packaged app. On Windows, right-click a folder or its background and choose **Open with Name Craft** (under **Show more options** on some systems). On Linux, use **Open With** in a file manager that supports folder handlers. Turn the option off before moving or uninstalling Name Craft.
+
+The Mac app accepts folders from Finder, including folders dropped onto the app icon. On all three systems you can pass a folder path to the launcher. The requested folder takes priority over the remembered one.
 
 ## Architecture
 

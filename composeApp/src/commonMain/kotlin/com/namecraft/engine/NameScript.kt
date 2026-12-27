@@ -422,7 +422,7 @@ private fun call(base: Any, method: String, args: List<Any>): Any {
             check(width <= LIMIT) { "Padding is too long" }
             val fill = args.getOrNull(1)?.text() ?: " "
             if (width <= base.length || fill.isEmpty()) base else {
-                val padding = String(CharArray(width - base.length) { fill[it % fill.length] })
+                val padding = CharArray(width - base.length) { fill[it % fill.length] }.concatToString()
                 if (method == "padStart") padding + base else base + padding
             }
         }

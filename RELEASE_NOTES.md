@@ -1,8 +1,13 @@
 An early version of Name Craft, which renames many files at once. New names appear in a preview first, nothing is ever overwritten, and Undo brings the old names back.
 
-## What's new
+## What's new in 0.1.8
 
-- **Sample files everywhere.** Under *Settings > Advanced*, every version can now open made-up files to try the rules on, not only the one in the browser. They are only names in memory: nothing is written to your device, and your own files and their Undo history stay out of it.
+- **Sort while copying or moving.** Keep subfolders or make new ones from the date, file type or name. Preview shows where each file will go.
+- **Keep related files together.** A RAW photo and its JPEG can share a name and number.
+- **More control over names.** Swap words in one pass, remove selected characters or accents, preserve words like iPhone, use Roman numerals or change just part of a name.
+- **More ways to find and name files.** Filter by length or regex and use camera settings, PDF details, parent folders and checksums in names.
+- **JavaScript rule.** Write short expressions and conditions in a limited subset that works offline on every platform.
+- **Open folders from the desktop.** Windows and Linux have a new folder menu option under *Settings > General*. The Mac app accepts folders from Finder.
 
 ## What it can do
 
